@@ -28,7 +28,7 @@ const editLine = (dir, file, line, change) => { const p = path.join(dir, file), 
 const insertAfter = (dir, file, line, text) => { const p = path.join(dir, file), lines = fs.readFileSync(p, 'utf8').split('\n'); lines.splice(line, 0, text); fs.writeFileSync(p, lines.join('\n')); };
 
 test('line mapping follows insertions and deletions and stops at rewritten lines', () => {
-  const hunks = parseHunks('@@ -10,0 +11,3 @@\n+a\n+b\n+c\n@@ -20 +23 @@\n-x\n+y\n@@ -30,2 +33,0 @@\n-p\n-q\n');
+  const hunks = parseHunks('@@ -10,0 +11,3 @@\n+a\n+b\n+c\n@@ -20 +23 @@\n-x\n+y\n@@ -30,2 +32,0 @@\n-p\n-q\n');
   assert.deepEqual(mapLine(hunks, 5), { line: 5 });
   assert.deepEqual(mapLine(hunks, 15), { line: 18 });
   assert.equal(mapLine(hunks, 20).hunk.newStart, 23);

@@ -142,6 +142,7 @@ test('the distributed plugin runs independently from its installed location', t 
     'skills/q-flow/assets/viewer/src/graph-validation.js', 'skills/q-flow/assets/viewer/src/layout-quality.js',
     'skills/q-flow/assets/viewer/src/graph-evidence.js',
     'skills/q-flow/scripts/source-snapshot.mjs',
+    'skills/q-flow/scripts/diff-hunks.mjs', 'skills/q-flow/scripts/git-snapshot.mjs', 'skills/q-flow/scripts/revision-diff.mjs',
     'skills/q-flow/scripts/verify-calls.mjs', 'skills/q-flow/scripts/java-calls.mjs', 'skills/q-flow/scripts/CallProbe.java',
     'skills/q-flow/scripts/generate-viewer.mjs', 'skills/q-flow/scripts/validate-graph.mjs',
     'skills/q-flow/assets/viewer/src/radix-colors.js',
@@ -190,6 +191,8 @@ test('the distributed plugin runs independently from its installed location', t 
   run(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import { createSourceSnapshot } from './skills/q-flow/scripts/source-snapshot.mjs';
+    import { compareSources } from './skills/q-flow/scripts/revision-diff.mjs';
+    assert.equal(typeof compareSources, 'function');
     const snapshot = createSourceSnapshot(process.argv[1]);
     assert.deepEqual(snapshot.read('source.txt').bytes, Buffer.from('known bytes'));
     snapshot.assertUnchanged();

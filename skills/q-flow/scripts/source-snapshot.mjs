@@ -42,13 +42,20 @@ function resolveFile(root, name) {
 function readFile(root, file) {
   const stat = fs.statSync(file);
   if (!stat.isFile()) throw new Error('path must name a regular file');
-  const bytes = fs.readFileSync(file);
-  if (bytes.includes(0)) throw new Error('source must be a UTF-8 text file');
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  return sourceEntry(path.relative(root, file).split(path.sep).join('/'), modeOf(stat), fs.readFileSync(file));
+}
+
+// Working files and fixed Git blobs use identical UTF-8 and line-number rules.
+export function sourceEntry(file, mode, input, blob) {
+  const bytes = Buffer.from(input);
+  if (bytes.includes(0)) throw Object.assign(new Error('source must be a UTF-8 text file'), { code: 'BINARY' });
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { throw Object.assign(new Error('source must be a UTF-8 text file'), { code: 'INVALID_UTF8' }); }
   const lines = text ? text.split(/\r\n|\n|\r/) : [];
   if (/[\r\n]$/.test(text)) lines.pop();
   return Object.freeze({
-    file: path.relative(root, file).split(path.sep).join('/'), mode: modeOf(stat), sha256: hash(bytes),
+    file, mode, sha256: hash(bytes), ...(blob === undefined ? {} : { blob, size: bytes.length }),
     text, lines: Object.freeze(lines), get bytes() { return Buffer.from(bytes); }
   });
 }

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createSourceSnapshot } from './source-snapshot.mjs';
+import { createSourceSnapshot, sourceEntry } from './source-snapshot.mjs';
 import { verifySourceEvidence } from './validate-graph.mjs';
 
 function directory(t) {
@@ -38,6 +38,20 @@ test('evidence keeps the old file count, line boundaries and aggregated diagnost
 });
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+test('source entries own immutable bytes and preserve the separate Git identity', () => {
+  const bytes = Buffer.from('\uFEFFa\rb\r\nc\n'), digest = sha256(bytes);
+  const item = sourceEntry('file', '100644', bytes, 'a'.repeat(40));
+  bytes.fill(0);
+  item.bytes.fill(0);
+  assert.deepEqual(item.lines, ['a', 'b', 'c']);
+  assert.equal(item.sha256, digest);
+  assert.equal(sha256(item.bytes), digest);
+  assert.equal(item.blob, 'a'.repeat(40));
+  assert.equal(item.size, bytes.length);
+  assert.throws(() => sourceEntry('bin', '100644', Buffer.from([0])), { code: 'BINARY' });
+  assert.throws(() => sourceEntry('bad', '100644', Buffer.from([255])), { code: 'INVALID_UTF8' });
+});
 
 test('snapshot preserves raw bytes, BOM-aware text and immutable lines with a sorted, source-free manifest', t => {
   const dir = directory(t);
