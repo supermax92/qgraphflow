@@ -298,6 +298,18 @@ qgraphflow impact --repo-root . --base main --head HEAD \
 
 在节点或连线的详情里选择「加入任务」，可跨视图加入多个元素并调整顺序。填写任务目标，确认编辑后下载 `selection.json`。草稿包含已确认整图的摘要、选区、可读上下文和省略说明，不附加源码正文或写入权限。若修改过图，请同时保存对应的图，确保交接时版本一致。
 
+### 在本地复核编程任务
+
+维护者将策略写入 `policy.json`，例如 `{"schema":"qgf.policy/1","codePaths":["src/Order.java"]}`。只允许精确仓库路径。`--base` 是交接前的提交，`--head` 是收到修改后的提交。复核范围仅含两次提交间的差异，未提交的内容不在范围内。
+
+```bash
+qgraphflow task prepare --repo-root . --base "$START" --graph graph.json \
+  --selection selection.json --policy policy.json --out "$TASK"
+qgraphflow task review --task "$TASK" --head "$HEAD" --response response-1.json
+```
+
+把 `$TASK` 放在仅维护者可写的位置。只向编程助手交接 `exchange/task-1.json` 与已允许的业务上下文，不交接 private 目录。回复使用 `qgf.response/1`、原任务摘要、理由和证据编号。`requestContext` 与 `requestScope` 需要人工处理，`noChange` 表示未提议改图。只有维护者明确执行 `task grant` 且冻结代码后，新任务才允许用 `propose` 提议一处 `setLabel`。本地复核不能替代编程宿主的写权限隔离。
+
 ## 九类图各自回答什么
 
 | 视图 · PNG | 主要问题 | 本示例范围 |

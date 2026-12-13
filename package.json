@@ -35,6 +35,8 @@
     "skills/q-flow/scripts/impact.mjs",
     "skills/q-flow/scripts/impact-analysis.mjs",
     "skills/q-flow/scripts/write-outputs.mjs",
+    "skills/q-flow/scripts/task.mjs",
+    "skills/q-flow/scripts/task-review.mjs",
     "skills/q-flow/scripts/verify-calls.mjs",
     "skills/q-flow/scripts/java-calls.mjs",
     "skills/q-flow/scripts/CallProbe.java",

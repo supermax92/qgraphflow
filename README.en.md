@@ -298,6 +298,18 @@ Read `impact.md` and `impact.json` in a new directory. Check `coverage.status` a
 
 Use **Add to task** in node or edge details. You can include elements from other views and reorder them. Enter an intent, confirm edits and download `selection.json`. The draft includes the accepted graph digest, selections, context and omissions. It grants no write permissions and includes no source excerpts. If you edited the diagram, save the corresponding graph too.
 
+### Review a coding task locally
+
+The maintainer provides a policy such as `{"schema":"qgf.policy/1","codePaths":["src/Order.java"]}` in `policy.json`. Use exact repository paths. Only committed changes between the starting and reviewed revisions are covered. Uncommitted changes are outside this scope.
+
+```bash
+qgraphflow task prepare --repo-root . --base "$START" --graph graph.json \
+  --selection selection.json --policy policy.json --out "$TASK"
+qgraphflow task review --task "$TASK" --head "$HEAD" --response response-1.json
+```
+
+Only the maintainer should have write access to `$TASK`. Share `exchange/task-1.json` and approved business context with the coding assistant. Keep the private directory local. Responses use `qgf.response/1` with the original task digest, reasons and evidence IDs. `requestContext` and `requestScope` need human review. `noChange` offers no graph edit. A maintainer can run `task grant` to freeze the reviewed commit and allow one `setLabel` proposal with `propose` on a new task. The coding host must enforce filesystem permissions separately.
+
 ## What each of the nine diagram types answers
 
 | View · PNG | Main question | Example scope |

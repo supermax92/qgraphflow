@@ -145,6 +145,7 @@ test('the distributed plugin runs independently from its installed location', t 
     'skills/q-flow/scripts/source-snapshot.mjs',
     'skills/q-flow/scripts/diff-hunks.mjs', 'skills/q-flow/scripts/git-snapshot.mjs', 'skills/q-flow/scripts/revision-diff.mjs',
     'skills/q-flow/scripts/impact.mjs', 'skills/q-flow/scripts/impact-analysis.mjs', 'skills/q-flow/scripts/write-outputs.mjs',
+    'skills/q-flow/scripts/task.mjs', 'skills/q-flow/scripts/task-review.mjs',
     'skills/q-flow/scripts/verify-calls.mjs', 'skills/q-flow/scripts/java-calls.mjs', 'skills/q-flow/scripts/CallProbe.java',
     'skills/q-flow/scripts/generate-viewer.mjs', 'skills/q-flow/scripts/validate-graph.mjs',
     'skills/q-flow/assets/viewer/src/radix-colors.js',
@@ -216,6 +217,7 @@ test('the distributed plugin runs independently from its installed location', t 
   const scripts = path.join(plugin, 'skills/q-flow/scripts');
   const cli = path.join(plugin, 'bin/qgraphflow.mjs');
   assert.match(run(process.execPath, [cli,'impact','--help'],temp), /--comparison/);
+  assert.match(run(process.execPath, [cli,'task','--help'],temp), /--freeze-code/);
   for (const command of ['validate', 'generate']) {
     assert.match(run(process.execPath, [cli, command, '--help'], temp), /--verify-calls/);
   }
