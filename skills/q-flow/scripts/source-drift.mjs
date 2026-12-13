@@ -14,8 +14,8 @@ const callsIn = line => [...line.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map(match
 const word = term => new RegExp(`(?<![\\w$])${term.replace(/[$.]/g, '\\$&')}(?![\\w$])`);
 const numberIn = value => new RegExp(`(?<![\\w.])${value.replace('.', '\\.')}(?![\\d.])`);
 const isAnchor = value => value && typeof value === 'object' && typeof value.file === 'string' && Number.isInteger(value.lineStart);
-// Geometry, the drift bookkeeping itself, and fields that hold ids or enum values rather than prose.
-const SKIP = new Set(['layout', 'route', 'position', 'size', 'sourceFiles', 'sourceCommit', 'sourceDrift', 'id', 'source', 'target', 'replyTo', 'edgeId', 'edgeIds',
+// Skip geometry, drift bookkeeping and machine-readable fields such as Java call claims.
+const SKIP = new Set(['layout', 'route', 'position', 'size', 'sourceFiles', 'sourceCommit', 'sourceDrift', 'claim', 'id', 'source', 'target', 'replyTo', 'edgeId', 'edgeIds',
   'participantId', 'parentId', 'groupId', 'module', 'kind', 'evidence', 'viewId', 'diagramType', 'architectureView', 'locale', 'direction', 'at', 'sourceRef']);
 
 // Blob hashes of the given repository-relative files as they are now, or null outside a git work tree.

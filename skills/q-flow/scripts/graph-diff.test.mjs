@@ -18,6 +18,27 @@ test('moved geometry and realigned anchor lines are not changes', () => {
   assert.equal(updateCount(diff), 0);
 });
 
+test('call claims compare by value, independently of key order and anchor lines', () => {
+  const before = view('v');
+  before.meta.diagramType = 'architecture';
+  const claim = { kind: 'java.call', caller: 'open', callerArity: 0, method: 'pay', arity: 1 };
+  Object.assign(before.edges[0], { kind: 'call', evidence: 'source', claim });
+  const changed = edit => {
+    const after = structuredClone(before);
+    edit(after.edges[0]);
+    return compareGraphs(before, after).views.v.changed;
+  };
+  assert.deepEqual(changed(edge => {
+    edge.claim = Object.fromEntries(Object.entries(claim).reverse());
+    edge.site.lineStart++;
+  }), []);
+  assert.deepEqual(changed(edge => { edge.claim.arity++; }), ['e']);
+  assert.deepEqual(changed(edge => { delete edge.claim; }), ['e']);
+  assert.deepEqual(changed(edge => { edge.label = 'Pay now'; }), ['e']);
+  assert.deepEqual(changed(edge => { edge.site.file = 'B.java'; }), ['e']);
+  assert.deepEqual(changed(edge => { edge.site.symbol = 'charge'; }), ['e']);
+});
+
 test('content changes, additions and removals are found per element, with readable names for removed ones', () => {
   const after = structuredClone(view('v'));
   after.nodes[1].label = 'Paid in full'; after.nodes.push({ id: 'c', label: 'Cancelled' }); after.edges = [{ id: 'f', source: 'a', target: 'c', label: 'cancel' }]; after.meta.notes = ['changed'];

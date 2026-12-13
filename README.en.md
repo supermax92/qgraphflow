@@ -266,6 +266,23 @@ The skill realigns every anchor, lists each change in the graph's `meta.sourceDr
 
 Add `--compare HEAD` when regenerating to see what a refresh changed: the page colors added and changed elements, lists removed ones beside the key points, and leaves `graph.json` untouched.
 
+### Optionally verify direct Java calls
+
+Add a `claim` to an architecture `call` or sequence `sync` edge with `source`, `code` or `test` evidence. In Jeepay, `unifiedOrder` has three parameters and passes three arguments to `pay`. The edge's `site` locates the call. The nodes' `source` anchors identify the two types.
+
+```json
+{ "claim": { "kind": "java.call", "caller": "unifiedOrder", "callerArity": 3, "method": "pay", "arity": 3 } }
+```
+
+```bash
+node bin/qgraphflow.mjs validate graph.json --input-only --repo-root . --verify-calls --verbose
+node bin/qgraphflow.mjs generate graph.json output/page --repo-root . --verify-calls
+```
+
+Put a full JDK 17 or 21 on `PATH`. Only requested checks with usable claims parse the local source snapshot as Java 17. The project is never built or run. `matched` means the caller, method names, arities and explicit type of a local variable in the same block agree with the target's direct declaration. This cannot establish overload resolution, injected instances or runtime behavior. `test` evidence covers test code only.
+
+Check `counts.declared` and `assessed` in `claimVerification` first. Undeclared edges have no verdict. `conflict` indicates a contradiction, `unresolved` means insufficient evidence, `stale` indicates pending source changes and `skipped` covers a missing JDK or repository root. `--verbose` adds relative paths, lines and file digests. Results appear only in the CLI receipt. These statuses alone keep exit code 0. Invalid claims, invalid anchors and existing drift errors still fail their usual checks.
+
 ## What each of the nine diagram types answers
 
 | View · PNG | Main question | Example scope |

@@ -15,11 +15,14 @@ import { operandScopes } from '../assets/viewer/src/sequence-fragments.js';
 import { callsMissingExecutions } from '../assets/viewer/src/sequence-executions.js';
 import { detectDrift, driftItems, fingerprintFiles, formatDrift, headCommit, viewAlarms } from './source-drift.mjs';
 import { createSourceSnapshot } from './source-snapshot.mjs';
+import { parseJava as parseJavaSources } from './java-calls.mjs';
+import { verifyCalls } from './verify-calls.mjs';
 export { DIAGRAM_TYPES, diagramTypeOf } from '../assets/viewer/src/diagrams/registry.js';
 export { graphsOf, reviewComposition, validateGraph, validateGraphInput } from '../assets/viewer/src/graph-validation.js';
 
 const USAGE = `Usage: node validate-graph.mjs <graph.json> [options]
   --input-only          check semantics only (no geometry); use before generating
+  --verify-calls        report declared Java calls (with --repo-root and JDK 17+); conflicts are informational
   --repo-root <dir>     verify every node source and edge site (file, line range, symbol) against this working tree;
                         with meta.sourceFiles, lines that only moved pass and changed code is reported as source drift
   --fix                 repair mechanical errors in place (sequence order numbering, opt/loop/par operand ids,
@@ -321,7 +324,7 @@ const foundAt = lines => lines.length ? `found at line${lines.length > 1 ? 's' :
 // Viewer can mark them; unlisted drift still fails) or 'allow' (--fix, which lists the drift itself).
 // Optional trace is reset on each call and keyed by the same source objects used for drift moves.
 // The legacy checked count includes listed and exempt anchors, even though those skip the line check.
-export function verifySourceEvidence(input, repoRoot, { pendingDrift = 'fail', exempt = new Set(), snapshot, trace } = {}) {
+export function verifySourceEvidence(input, repoRoot, { pendingDrift = 'fail', exempt = new Set(), snapshot, trace, openSnapshot = createSourceSnapshot } = {}) {
   trace?.clear();
   const graphs = graphsOf(input), edges = graphs.flatMap(graph => graph.edges ?? []);
   const anchors = sourceAnchors(input);
@@ -335,7 +338,7 @@ export function verifySourceEvidence(input, repoRoot, { pendingDrift = 'fail', e
     return { ...summary, status: anchors.length ? 'skipped' : 'not-applicable', ...(anchors.length ? { reason: 'repository-root-not-provided' } : {}) };
   }
   if (snapshot) snapshot.assertRoot(repoRoot);
-  else snapshot = createSourceSnapshot(repoRoot);
+  else snapshot = openSnapshot(repoRoot);
   // Count this verification's files, including drift reads, independent of any earlier snapshot reads.
   const files = new Set(), errors = [];
   const read = name => {
@@ -381,9 +384,32 @@ export function verifySourceEvidence(input, repoRoot, { pendingDrift = 'fail', e
     ...(drift ? { drift: { files: drift.files, realigned: drift.realigned, alarms: 0 } } : {}) };
 }
 
+// Align the copy before binding calls. Open the snapshot only after the existing pending-drift check.
+export function analyzeEvidence(input, repoRoot, { pendingDrift = 'fail', report = false, verbose = false, parseJava = parseJavaSources } = {}) {
+  const graph = report ? structuredClone(input) : input;
+  const trace = report ? new Map() : undefined;
+  let snapshot;
+  const sourceEvidence = verifySourceEvidence(graph, repoRoot, {
+    pendingDrift, trace,
+    openSnapshot(root) {
+      snapshot = createSourceSnapshot(root);
+      return snapshot;
+    }
+  });
+  if (!report && graphsOf(graph).some(view => view.edges?.some(edge => edge.claim !== undefined))) {
+    console.warn('Java call claims not verified. Pass --verify-calls to check them.');
+  }
+  const claimVerification = report ? verifyCalls(graph, { snapshot, trace, parseJava, verbose }) : undefined;
+  return { graph, sourceEvidence, claimVerification, assertUnchanged() { if (report) snapshot?.assertUnchanged(); } };
+}
+
 if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   try {
-    const { positionals, values } = parseArgs({ allowPositionals: true, options: { 'repo-root': { type: 'string' }, changes: { type: 'string' }, 'input-only': { type: 'boolean', default: false }, fix: { type: 'boolean', default: false }, verbose: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false } } });
+    const { positionals, values } = parseArgs({ allowPositionals: true, options: {
+      'repo-root': { type: 'string' }, 'verify-calls': { type: 'boolean' }, changes: { type: 'string' },
+      'input-only': { type: 'boolean', default: false }, fix: { type: 'boolean', default: false },
+      verbose: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false }
+    } });
     if (values.help) { console.log(USAGE); process.exit(0); }
     if (positionals.length !== 1) throw new Error(USAGE);
     let inputOnly = values['input-only'];
@@ -410,11 +436,14 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
       fs.writeFileSync(values.changes, changesReport(JSON.parse(fs.readFileSync(positionals[0], 'utf8')), values['repo-root']));
       console.error(`wrote ${path.resolve(values.changes)}`);
     }
-    const graph = readAndValidateGraph(positionals[0], { inputOnly });
-    const sourceEvidence = verifySourceEvidence(graph, values['repo-root']);
+    const input = readAndValidateGraph(positionals[0], { inputOnly });
+    const { graph, sourceEvidence, claimVerification, assertUnchanged } = analyzeEvidence(input, values['repo-root'], {
+      report: values['verify-calls'], verbose: values.verbose
+    });
     const warnings = [...printCompositionReview(graph, { print: inputOnly }), ...(inputOnly ? [] : printViewReview(graph))];
     const graphs = graphsOf(graph);
     const totals = {
+      ...(claimVerification && { claimVerification }),
       nodes: graphs.reduce((sum, item) => sum + item.nodes.length, 0),
       edges: graphs.reduce((sum, item) => sum + item.edges.length, 0),
       groups: graphs.reduce((sum, item) => sum + (item.groups?.length ?? 0), 0),
@@ -425,6 +454,7 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
       // Informational diagnostics and composition figures only on request; a passing graph reads as one line.
       ...(values.verbose ? { diagnostics: inputOnly ? [] : graphs.flatMap(item => requireDiagramQuality(item).diagnostics), layoutComposition: inputOnly ? null : graphs.map(layoutComposition) } : {})
     };
+    assertUnchanged();
     console.log(JSON.stringify(graphs.length === 1 && !Object.hasOwn(graph, 'diagrams')
       ? { valid: true, diagramType: diagramTypeOf(graphs[0]), ...totals, sourceEvidence }
       : { valid: true, diagramTypes: graphs.map(diagramTypeOf), diagrams: graphs.length, ...totals, sourceEvidence }));

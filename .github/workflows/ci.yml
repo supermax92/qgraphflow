@@ -33,3 +33,32 @@ jobs:
       - run: node skills/q-flow/scripts/validate-graph.mjs examples/jeepay/collection.graph.json --input-only --repo-root "$JEEPAY_REPO_ROOT"
       - run: node skills/q-flow/scripts/generate-viewer.mjs examples/jeepay/collection.graph.json output/jeepay --repo-root "$JEEPAY_REPO_ROOT"
       - run: npm run package
+
+  java-calls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      JEEPAY_REPO_ROOT: ${{ github.workspace }}/output/jeepay-source
+      QGF_TEST_REQUIRE_JDK: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        java-version: ['17', '21']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: skills/q-flow/assets/viewer/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java-version }}
+      - uses: ./.github/actions/jeepay-source
+      - run: npm ci --prefix skills/q-flow/assets/viewer
+      - run: npm run build --prefix skills/q-flow/assets/viewer
+      - run: |
+          java -version
+          javac -version
+          node --test skills/q-flow/scripts/{java-calls,verify-calls,call-report,validate-fix}.test.mjs tests/plugin-package.test.mjs

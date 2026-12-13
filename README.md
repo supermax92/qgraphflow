@@ -266,6 +266,23 @@ $qgraphflow:q-flow CI 提示 docs/qgraphflow/order-sequence 的图过时了，�
 
 重新生成时加上 `--compare HEAD`，就能看出这次刷新改了什么：页面把新增和改动的元素着色，在要点旁列出删掉的元素，`graph.json` 不受影响。
 
+### 可选核验 Java 直接调用
+
+在架构图的 `call` 边或时序图的 `sync` 边上，若 `evidence` 是 `source`、`code` 或 `test`，可以添加下面的 `claim`。例如 Jeepay 的 `unifiedOrder` 有三个形参，调用 `pay` 时传入三个实参。调用位置取自边的 `site`，两端类型取自节点的 `source`。
+
+```json
+{ "claim": { "kind": "java.call", "caller": "unifiedOrder", "callerArity": 3, "method": "pay", "arity": 3 } }
+```
+
+```bash
+node bin/qgraphflow.mjs validate graph.json --input-only --repo-root . --verify-calls --verbose
+node bin/qgraphflow.mjs generate graph.json output/page --repo-root . --verify-calls
+```
+
+把完整的 JDK 17 或 21 放在 `PATH` 中。只有开启核验且有可查声明时，才会在本机按 Java 17 语法解析源码快照。不会构建或运行被画项目。`matched` 表示调用方、方法名和参数个数、同一语句块内显式声明的局部变量类型与目标直接声明一致。它无法确认重载选择、依赖注入实例或运行时链路。`test` 仅证明测试代码中的调用。
+
+在命令返回的 `claimVerification` 里先看 `counts.declared` 和 `assessed`。未声明的边不参与判定。`conflict` 表示有明确矛盾，`unresolved` 表示信息不足，`stale` 表示有待处理的源码变化，缺少 JDK 或仓库根目录时为 `skipped`。`--verbose` 提供相对路径、行号和文件摘要。报告只出现在命令回执中，单凭这些状态不会改变成功退出码 0。非法声明、无效锚点和原有漂移错误仍按原规则失败。
+
 ## 九类图各自回答什么
 
 | 视图 · PNG | 主要问题 | 本示例范围 |

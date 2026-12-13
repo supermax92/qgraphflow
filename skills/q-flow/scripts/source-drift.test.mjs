@@ -130,6 +130,19 @@ test('new code that touches a drawn component is reported when no anchor covers 
   assert.throws(() => verifySourceEvidence(graph, dir), /new code not covered by the diagram[\s\S]*updateIng2Cancel/);
 });
 
+test('drift mentions label text but skips Java caller and method fields', t => {
+  const { dir, graph } = baseline(t), anchor = site(graph, 'sequence', 'm3');
+  const edge = view(graph, 'sequence').edges.find(edge => edge.id === 'm4');
+  edge.claim = { kind: 'java.call', caller: 'preparePayment', callerArity: 0, method: 'cancelPayment', arity: 1 };
+  edge.label = 'Run cancelPayment';
+  insertAfter(dir, anchor.file, anchor.lineStart, '            payOrderService.cancelPayment(preparePayment());');
+  assert.throws(() => verifySourceEvidence(graph, dir), error => {
+    assert.match(error.message, /jeepay-sequence m4 label: "Run cancelPayment"/);
+    assert.doesNotMatch(error.message, /jeepay-sequence m4 (caller|method):/);
+    return true;
+  });
+});
+
 test('--fix realigns, renews the baseline and keeps the change as a worklist until the author clears it', t => {
   const { dir, graph } = baseline(t), anchor = site(graph, 'sequence', 'm3');
   insertAfter(dir, anchor.file, 70, '    // housekeeping comment');

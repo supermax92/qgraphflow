@@ -142,6 +142,7 @@ test('the distributed plugin runs independently from its installed location', t 
     'skills/q-flow/assets/viewer/src/graph-validation.js', 'skills/q-flow/assets/viewer/src/layout-quality.js',
     'skills/q-flow/assets/viewer/src/graph-evidence.js',
     'skills/q-flow/scripts/source-snapshot.mjs',
+    'skills/q-flow/scripts/verify-calls.mjs', 'skills/q-flow/scripts/java-calls.mjs', 'skills/q-flow/scripts/CallProbe.java',
     'skills/q-flow/scripts/generate-viewer.mjs', 'skills/q-flow/scripts/validate-graph.mjs',
     'skills/q-flow/assets/viewer/src/radix-colors.js',
     'skills/q-flow/assets/viewer/src/edge-routing.js', 'skills/q-flow/assets/viewer/src/diagrams/registry.js',
@@ -159,7 +160,8 @@ test('the distributed plugin runs independently from its installed location', t 
   for (const file of files) {
     assert.ok(!/(^|\/)(node_modules|\.git|\.idea|\.DS_Store)(\/|$)/.test(file), file);
     assert.ok(!/^(tests|openspec|docs\/(qa|qgraphflow|superpowers|references))\//.test(file), file);
-    assert.ok(!/\.(tgz|zip)$/.test(file), file);
+    assert.ok(!/\.(tgz|zip|jar|class)$/.test(file), file);
+    if (file.endsWith('.java')) assert.equal(file, 'skills/q-flow/scripts/CallProbe.java');
     assert.ok(!/\.(gif|mp4|test\.mjs|jsx)$/.test(file), file);
     assert.ok(!file.endsWith('browser-interactions.mjs'), file);
   }
@@ -205,6 +207,38 @@ test('the distributed plugin runs independently from its installed location', t 
   const graphPath = path.join(temp, '输入 graph.json');
   fs.copyFileSync(path.join(root, 'examples/jeepay/flowchart.graph.json'), graphPath);
   const scripts = path.join(plugin, 'skills/q-flow/scripts');
+  const cli = path.join(plugin, 'bin/qgraphflow.mjs');
+  for (const command of ['validate', 'generate']) {
+    assert.match(run(process.execPath, [cli, command, '--help'], temp), /--verify-calls/);
+  }
+  const verify = [cli, 'validate', graphPath, '--input-only', '--verify-calls'];
+  assert.equal(JSON.parse(run(process.execPath, verify, temp)).claimVerification.counts.declared, 0);
+  // The installed probe needs neither the checkout nor a Java project on disk.
+  fs.writeFileSync(path.join(temp, 'Client.java'), 'import api.Pay; class Client { void run() { Pay p = null; p.pay(); } }');
+  fs.writeFileSync(path.join(temp, 'Pay.java'), 'package api; interface Pay { void pay(); }');
+  fs.writeFileSync(path.join(temp, 'Other.java'), 'package api; interface Other { void pay(); }');
+  const graph = {
+    meta: { title: 'Payments', sourceRef: 'test' },
+    nodes: ['Client', 'Pay', 'Other'].map(id => ({
+      id, label: id, kind: 'component', source: { file: id + '.java', lineStart: 1, kind: 'source' }
+    })),
+    edges: ['Other', 'Pay'].map(target => ({
+      id: 'to' + target, source: 'Client', target, label: 'pay', kind: 'call', evidence: 'source',
+      site: { file: 'Client.java', lineStart: 1 },
+      claim: { kind: 'java.call', caller: 'run', callerArity: 0, method: 'pay', arity: 0 }
+    }))
+  };
+  const calls = path.join(temp, '调用 claims.json');
+  fs.writeFileSync(calls, JSON.stringify(graph));
+  const verifyCalls = [cli, 'validate', calls, '--input-only', '--verify-calls', '--repo-root', temp];
+  const missing = spawnSync(process.execPath, verifyCalls, { cwd: temp, encoding: 'utf8', env: { ...process.env, PATH: '' } });
+  assert.equal(missing.status, 0, missing.stderr);
+  const codes = json => JSON.parse(json).claimVerification.items.map(item => item.code);
+  assert.deepEqual(codes(missing.stdout), ['JDK_UNAVAILABLE', 'JDK_UNAVAILABLE']);
+  const actual = codes(run(process.execPath, verifyCalls, temp));
+  if (process.env.QGF_TEST_REQUIRE_JDK === '1' || !actual.every(code => code === 'JDK_UNAVAILABLE')) {
+    assert.deepEqual(actual, ['RECEIVER_MISMATCH', 'DECLARATION_MATCH']);
+  }
   run(process.execPath, [path.join(scripts, 'validate-graph.mjs'), graphPath, '--input-only'], temp);
   const output = path.join(temp, '项目输出');
   const args = [path.join(scripts, 'generate-viewer.mjs'), graphPath, output];

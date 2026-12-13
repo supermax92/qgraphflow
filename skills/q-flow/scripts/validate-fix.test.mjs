@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { jeepay, repoRoot, source, facts } from '../../../tests/jeepay.mjs';
+import { jeepay, paymentCalls, repoRoot, root, source, facts } from '../../../tests/jeepay.mjs';
 import { applyMechanicalFixes, applyAnchorFixes, fixGraphFile, validateGraph, verifySourceEvidence } from './validate-graph.mjs';
 import { compileGraphLayout } from './compile-layout.mjs';
 
@@ -66,6 +67,32 @@ test('actual Jeepay source drift fails, and a unique symbol re-anchors without c
   before.nodes.find(node => node.id === 'unified').source = structuredClone(node.source);
   assert.deepEqual(facts(graph), before);
   assert.deepEqual(applyAnchorFixes(graph, dir).changes, []);
+});
+
+test('--fix writes repairs before --changes and call verification, without rewriting claims or targets', t => {
+  const { dir, graph, node } = movedSource(t);
+  const r7 = graph.edges.find(edge => edge.id === 'r7');
+  r7.claim = paymentCalls().r7.claim;
+  r7.target = 'orders';
+  const file = write(dir, graph), changes = path.join(dir, 'changes.md');
+  const run = () => spawnSync(process.execPath, [path.join(root, 'bin/qgraphflow.mjs'), 'validate', file,
+    '--fix', '--changes', changes, '--repo-root', dir, '--verify-calls', '--input-only'], { encoding: 'utf8' });
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  const repaired = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(repaired.nodes.find(n => n.id === node.id).source.lineStart, node.source.lineStart + 12);
+  assert.deepEqual(repaired.edges.find(edge => edge.id === 'r7'), r7);
+  assert.ok(fs.statSync(changes).size > 0);
+  const code = JSON.parse(result.stdout).claimVerification.items[0].code;
+  if (process.env.QGF_TEST_REQUIRE_JDK === '1' || code !== 'JDK_UNAVAILABLE') assert.equal(code, 'RECEIVER_MISMATCH');
+
+  repaired.meta.sourceDrift = [{ file: r7.site.file, line: 205, change: 'review call', elements: ['r7'] }];
+  write(dir, repaired);
+  const pending = run();
+  assert.equal(pending.status, 1);
+  assert.equal(pending.stdout, '');
+  assert.match(pending.stderr, /Unresolved source drift/);
+  assert.match(fs.readFileSync(changes, 'utf8'), /review call/);
 });
 
 test('removed Jeepay symbols block fixing and preserve the input', t => {

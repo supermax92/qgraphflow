@@ -29,3 +29,11 @@ export function facts(graph) {
   }
   return model;
 }
+
+export function paymentCalls() {
+  const a = jeepay('relations'), s = jeepay('sequence');
+  const r7 = a.edges.find(edge => edge.id === 'r7'), m4 = s.edges.find(edge => edge.id === 'm4');
+  r7.claim = { kind: 'java.call', caller: 'unifiedOrder', callerArity: 3, method: 'pay', arity: 3 };
+  m4.claim = { ...r7.claim };
+  return { a, s, r7, m4, graph: { diagrams: [a, s] } };
+}
