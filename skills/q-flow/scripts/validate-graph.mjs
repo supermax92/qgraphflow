@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { elementName } from '../assets/viewer/src/graph-diff.js';
+import { enumerateAnchors } from '../assets/viewer/src/graph-evidence.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -207,13 +208,8 @@ export function fixGraphFile(inputPath, { repoRoot, ...options } = {}) {
 
 // Every node, edge and badge anchor, with the view and element that own it.
 export function sourceAnchors(input) {
-  return graphsOf(input).flatMap((graph, graphIndex) => {
-    const view = graph?.meta?.viewId ?? graph?.meta?.diagramType ?? `view ${graphIndex + 1}`;
-    return [
-      ...graph.nodes.flatMap((node, nodeIndex) => (node.badges ?? []).flatMap((badge, i) => badge.source ? [{ source: badge.source, label: `diagrams[${graphIndex}].nodes[${nodeIndex}].badges[${i}].source`, graphIndex, id: node.id, element: `${view} ${node.id} badge` }] : [])),
-      ...graph.nodes.flatMap((node, nodeIndex) => node.source ? [{ source: node.source, label: `diagrams[${graphIndex}].nodes[${nodeIndex}].source`, graphIndex, id: node.id, element: `${view} ${node.id}` }] : []),
-      ...(graph.edges ?? []).flatMap((edge, edgeIndex) => edge.site ? [{ source: edge.site, label: `diagrams[${graphIndex}].edges[${edgeIndex}].site`, graphIndex, id: edge.id, element: `${view} ${edge.id}` }] : [])];
-  });
+  return enumerateAnchors(input).map(({ source, label, graphIndex, id, element }) =>
+    ({ source, label, graphIndex, id, element }));
 }
 
 // Records the content each view's anchors now point at (git blob hashes, nothing written to the repository), so a

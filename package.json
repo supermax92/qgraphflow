@@ -48,6 +48,7 @@
     "skills/q-flow/scripts/compile-sequence.mjs",
     "skills/q-flow/assets/layout-dist/",
     "skills/q-flow/assets/viewer/src/graph-validation.js",
+    "skills/q-flow/assets/viewer/src/graph-evidence.js",
     "skills/q-flow/assets/viewer/src/layout-measure.js",
     "skills/q-flow/assets/viewer/src/layout-spacing.js",
     "skills/q-flow/assets/viewer/src/session-graph.js",

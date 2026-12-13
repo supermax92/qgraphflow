@@ -1,6 +1,12 @@
 // A view without an ID is known by its diagram type; repeated views of any type require authored IDs.
 export const viewIdOf = graph => graph?.meta?.viewId ?? graph?.meta?.diagramType ?? 'architecture';
 
+export function graphsOf(input) {
+  return input && typeof input === 'object' && !Array.isArray(input) && Array.isArray(input.diagrams)
+    ? input.diagrams
+    : [input];
+}
+
 // One presentation per semantic type; the architecture type is drawn as component relations.
 export const VIEW_TYPES = Object.freeze([
   { id: 'relations', type: 'architecture', label: 'Component relationship architecture' },

@@ -140,6 +140,7 @@ test('the distributed plugin runs independently from its installed location', t 
     'skills/q-flow/assets/layout-dist/worker.mjs', 'skills/q-flow/assets/layout-dist/ELK-LICENSE.md',
     'skills/q-flow/scripts/compile-layout.mjs', 'skills/q-flow/scripts/compile-sequence.mjs',
     'skills/q-flow/assets/viewer/src/graph-validation.js', 'skills/q-flow/assets/viewer/src/layout-quality.js',
+    'skills/q-flow/assets/viewer/src/graph-evidence.js',
     'skills/q-flow/scripts/generate-viewer.mjs', 'skills/q-flow/scripts/validate-graph.mjs',
     'skills/q-flow/assets/viewer/src/radix-colors.js',
     'skills/q-flow/assets/viewer/src/edge-routing.js', 'skills/q-flow/assets/viewer/src/diagrams/registry.js',
@@ -182,6 +183,14 @@ test('the distributed plugin runs independently from its installed location', t 
     }
   }
   const installedManifest = readJson(path.join(plugin, 'package.json'));
+  run(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { enumerateAnchors, indexGraph } from './skills/q-flow/assets/viewer/src/graph-evidence.js';
+    const node = { id: 'api', source: { file: 'A.java', lineStart: 1 } };
+    const graph = { nodes: [node] };
+    const [ref] = enumerateAnchors(graph);
+    assert.equal(indexGraph(graph).find(ref), node);
+  `], plugin);
   assert.deepEqual([installedManifest.bin, installedManifest.engines], [pkg.bin, pkg.engines], 'npx and npm resolve the command and the Node range');
   assert.match(run(process.execPath, ['bin/qgraphflow.mjs', 'validate', path.join(root, 'examples/jeepay/flowchart.graph.json'), '--input-only'], plugin), /"valid":true/);
   const graphPath = path.join(temp, '输入 graph.json');
