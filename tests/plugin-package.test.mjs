@@ -141,6 +141,7 @@ test('the distributed plugin runs independently from its installed location', t 
     'skills/q-flow/scripts/compile-layout.mjs', 'skills/q-flow/scripts/compile-sequence.mjs',
     'skills/q-flow/assets/viewer/src/graph-validation.js', 'skills/q-flow/assets/viewer/src/layout-quality.js',
     'skills/q-flow/assets/viewer/src/graph-evidence.js',
+    'skills/q-flow/assets/viewer/src/task-context.js',
     'skills/q-flow/scripts/source-snapshot.mjs',
     'skills/q-flow/scripts/diff-hunks.mjs', 'skills/q-flow/scripts/git-snapshot.mjs', 'skills/q-flow/scripts/revision-diff.mjs',
     'skills/q-flow/scripts/impact.mjs', 'skills/q-flow/scripts/impact-analysis.mjs', 'skills/q-flow/scripts/write-outputs.mjs',
@@ -193,6 +194,8 @@ test('the distributed plugin runs independently from its installed location', t 
     import assert from 'node:assert/strict';
     import { createSourceSnapshot } from './skills/q-flow/scripts/source-snapshot.mjs';
     import { compareSources } from './skills/q-flow/scripts/revision-diff.mjs';
+    import { createSelection } from './skills/q-flow/assets/viewer/src/task-context.js';
+    assert.equal(typeof createSelection, 'function');
     assert.equal(typeof compareSources, 'function');
     const snapshot = createSourceSnapshot(process.argv[1]);
     assert.deepEqual(snapshot.read('source.txt').bytes, Buffer.from('known bytes'));

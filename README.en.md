@@ -294,6 +294,10 @@ The comparison starts at the unique merge base by default. Use `--comparison dir
 
 Read `impact.md` and `impact.json` in a new directory. Check `coverage.status` and `gaps` first. A direct hit requires a matching file fingerprint on the same side. Flowchart paths are candidates for review. Missing diagrams, unverified anchors, unmapped changes and budget limits produce partial coverage. Report creation exits 0. Usage, history and write errors exit 2. The command never refreshes diagrams, runs business tests or posts PR comments.
 
+### Hand off a selection from the diagram
+
+Use **Add to task** in node or edge details. You can include elements from other views and reorder them. Enter an intent, confirm edits and download `selection.json`. The draft includes the accepted graph digest, selections, context and omissions. It grants no write permissions and includes no source excerpts. If you edited the diagram, save the corresponding graph too.
+
 ## What each of the nine diagram types answers
 
 | View · PNG | Main question | Example scope |
