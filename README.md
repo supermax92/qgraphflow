@@ -283,6 +283,17 @@ node bin/qgraphflow.mjs generate graph.json output/page --repo-root . --verify-c
 
 在命令返回的 `claimVerification` 里先看 `counts.declared` 和 `assessed`。未声明的边不参与判定。`conflict` 表示有明确矛盾，`unresolved` 表示信息不足，`stale` 表示有待处理的源码变化，缺少 JDK 或仓库根目录时为 `skipped`。`--verbose` 提供相对路径、行号和文件摘要。报告只出现在命令回执中，单凭这些状态不会改变成功退出码 0。非法声明、无效锚点和原有漂移错误仍按原规则失败。
 
+### 对比两个已提交版本的业务影响
+
+```bash
+qgraphflow impact --repo-root . --base main --head HEAD \
+  --graph docs/qgraphflow/order/graph.json --output output/order-impact
+```
+
+默认从唯一共同祖先比较到 head。指定 `--comparison direct` 可以直接比较两个版本。`--graph` 是仓库内已提交的相对路径，可重复指定。省略时只报告文件变化。暂存区和未提交修改不参与分析。
+
+在新目录查看 `impact.md` 与 `impact.json`。先核对 `coverage.status` 和 `gaps`。只有锚点指纹与该侧文件匹配，才能确认区间相交。流程图路径是待核实的候选。缺图、基线不明、未映射或预算耗尽时会标明部分覆盖。成功写出报告退出 0，参数、版本或写入错误退出 2。命令不会刷新原图、代跑业务测试或发布 PR 评论。
+
 ## 九类图各自回答什么
 
 | 视图 · PNG | 主要问题 | 本示例范围 |

@@ -283,6 +283,17 @@ Put a full JDK 17 or 21 on `PATH`. Only requested checks with usable claims pars
 
 Check `counts.declared` and `assessed` in `claimVerification` first. Undeclared edges have no verdict. `conflict` indicates a contradiction, `unresolved` means insufficient evidence, `stale` indicates pending source changes and `skipped` covers a missing JDK or repository root. `--verbose` adds relative paths, lines and file digests. Results appear only in the CLI receipt. These statuses alone keep exit code 0. Invalid claims, invalid anchors and existing drift errors still fail their usual checks.
 
+### Compare the impact of two committed revisions
+
+```bash
+qgraphflow impact --repo-root . --base main --head HEAD \
+  --graph docs/qgraphflow/order/graph.json --output output/order-impact
+```
+
+The comparison starts at the unique merge base by default. Use `--comparison direct` to compare the two commits directly. Repeat `--graph` for committed repository-relative paths or omit it for file-only analysis. Staged and uncommitted changes are outside the comparison.
+
+Read `impact.md` and `impact.json` in a new directory. Check `coverage.status` and `gaps` first. A direct hit requires a matching file fingerprint on the same side. Flowchart paths are candidates for review. Missing diagrams, unverified anchors, unmapped changes and budget limits produce partial coverage. Report creation exits 0. Usage, history and write errors exit 2. The command never refreshes diagrams, runs business tests or posts PR comments.
+
 ## What each of the nine diagram types answers
 
 | View · PNG | Main question | Example scope |

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import { viewIdOf } from '../assets/viewer/src/view-identity.js';
+import { writeOutputs } from './write-outputs.mjs';
+export { writeOutputs };
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,28 +19,6 @@ import { SVG_FILE, diagramSvgFiles } from '../assets/viewer/src/export-svg.js';
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const shellPath = path.resolve(scriptDir, '../assets/viewer-dist/index.html');
 const PAGE_OUTPUTS = ['index.html', 'graph.json'];
-
-// Every output is staged first; the old ones and the stale ones (removed by this run) move into the staging backup,
-// and any failure puts all of them back.
-export function writeOutputs(outputDir, contents, stale = []) {
-  const names = Object.keys(contents);
-  fs.mkdirSync(outputDir, { recursive: true });
-  const staging = fs.mkdtempSync(path.join(outputDir, '.qgraphflow-')), backedUp = [], installed = [];
-  let keepBackup = false;
-  try {
-    for (const name of names) fs.writeFileSync(path.join(staging, name), contents[name]);
-    for (const name of [...names, ...stale]) if (fs.existsSync(path.join(outputDir, name))) {
-      fs.renameSync(path.join(outputDir, name), path.join(staging, `${name}.backup`)); backedUp.push(name);
-    }
-    for (const name of names) { fs.renameSync(path.join(staging, name), path.join(outputDir, name)); installed.push(name); }
-  } catch (error) {
-    const rollbackErrors = [];
-    for (const name of installed) try { fs.unlinkSync(path.join(outputDir, name)); } catch (failure) { rollbackErrors.push(failure); }
-    for (const name of backedUp) try { fs.renameSync(path.join(staging, `${name}.backup`), path.join(outputDir, name)); } catch (failure) { rollbackErrors.push(failure); }
-    if (rollbackErrors.length) { keepBackup = true; throw new AggregateError([error, ...rollbackErrors], `Output rollback failed; original backups retained in ${staging}`); }
-    throw error;
-  } finally { if (!keepBackup) fs.rmSync(staging, { recursive: true, force: true }); }
-}
 
 // Every view is compiled before anything is judged, so one run names every failing view instead of the first one only.
 // A single failure is rethrown untouched; several are combined, their diagnostics concatenated and candidates and routing reports keyed by view identity.
