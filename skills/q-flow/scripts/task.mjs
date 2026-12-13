@@ -4,7 +4,7 @@ import { grantTask, prepareTask, reviewTask } from './task-review.mjs';
 
 const usage = `Usage: qgraphflow task <command> [options]
   prepare --repo-root <dir> --base <commit> --graph <repo-path> --selection <file> --policy <file> --out <new-dir>
-  review  --task <dir> --head <commit> --response <file>
+  review  --task <dir> --head <commit> --response <file> [--preview <new-dir>]
   grant   --task <dir> --head <commit> --request <number> --view <view-id> --kind node|edge --id <id> --field label --freeze-code
 
 Prepare a private local record and a shareable task. Review committed changes only.
@@ -25,12 +25,19 @@ async function main([command,...args]) {
   if (!Object.hasOwn(required,command)) throw new Error(usage);
   const keys = required[command];
   const options = Object.fromEntries(keys.map(key=>[key,{type:key==='freeze-code' ? 'boolean' : 'string'}]));
+  if (command==='review') options.preview = {type:'string'};
   const {values} = parseArgs({args,options});
   if (keys.some(key=>!values[key])) throw new Error(usage);
   let result;
   if (command==='prepare') result = await prepareTask({...values,repoRoot:values['repo-root']});
   if (command==='grant') result = await grantTask({...values,viewId:values.view,request:Number(values.request),freezeCode:values['freeze-code']});
-  if (command==='review') result = (await reviewTask(values)).report;
+  if (command==='review') {
+    if (values.preview!==undefined) {
+      if (!values.preview) throw new Error(usage);
+      const {previewTask} = await import('./task-preview.mjs');
+      result = await previewTask(values);
+    } else result = (await reviewTask(values)).report;
+  }
   console.log(JSON.stringify(result));
   if (result.status==='pending') process.exitCode = 3;
 }

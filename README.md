@@ -314,6 +314,17 @@ qgraphflow task review --task "$TASK" --head "$HEAD" --response response-1.json
 
 把 `$TASK` 放在仅维护者可写的位置。只向编程助手交接 `exchange/task-1.json` 与已允许的业务上下文，不交接 private 目录。回复使用 `qgf.response/1`、原任务摘要、理由和证据编号。`requestContext` 与 `requestScope` 需要人工处理，`noChange` 表示未提议改图。只有维护者明确执行 `task grant` 且冻结代码后，新任务才允许用 `propose` 提议一处 `setLabel`。本地复核不能替代编程宿主的写权限隔离。
 
+复核申请并确认只允许修改指定标签后，维护者可以冻结代码并授权。以下演示 Jeepay 的 `pay` 节点，第二轮回复必须引用新任务摘要。
+
+```bash
+qgraphflow task grant --task "$TASK" --head "$HEAD" --request 1 \
+  --view jeepay-flowchart --kind node --id pay --field label --freeze-code
+qgraphflow task review --task "$TASK" --head "$HEAD" --response response-2.json \
+  --preview "$TASK/review/preview"
+```
+
+`--preview` 在新目录中生成候选图和 `receipt.json`。原图必须与起点提交或源码指纹对应。支持纯标签提案、可逆空行平移、可核实的 Java 局部接收者改名。其他未处理漂移会阻止生成。候选等待人工评审，正式图保持原样。
+
 ## 九类图各自回答什么
 
 | 视图 · PNG | 主要问题 | 本示例范围 |

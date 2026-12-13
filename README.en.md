@@ -314,6 +314,17 @@ qgraphflow task review --task "$TASK" --head "$HEAD" --response response-1.json
 
 Only the maintainer should have write access to `$TASK`. Share `exchange/task-1.json` and approved business context with the coding assistant. Keep the private directory local. Responses use `qgf.response/1` with the original task digest, reasons and evidence IDs. `requestContext` and `requestScope` need human review. `noChange` offers no graph edit. A maintainer can run `task grant` to freeze the reviewed commit and allow one `setLabel` proposal with `propose` on a new task. The coding host must enforce filesystem permissions separately.
 
+After reviewing a request, the maintainer may freeze the code and authorize just one label. This example targets the Jeepay `pay` node. The second response must cite the new task digest.
+
+```bash
+qgraphflow task grant --task "$TASK" --head "$HEAD" --request 1 \
+  --view jeepay-flowchart --kind node --id pay --field label --freeze-code
+qgraphflow task review --task "$TASK" --head "$HEAD" --response response-2.json \
+  --preview "$TASK/review/preview"
+```
+
+`--preview` writes the candidate and `receipt.json` in a new directory. Bind the original graph to the starting commit or matching source fingerprints. Supported cases include a label-only proposal, reversible blank-line shifts and verified Java local receiver renames. Unresolved edits block generation. A person reviews the candidate. The original diagram stays untouched.
+
 ## What each of the nine diagram types answers
 
 | View · PNG | Main question | Example scope |
