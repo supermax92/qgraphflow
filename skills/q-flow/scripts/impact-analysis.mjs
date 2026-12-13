@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { collectComparison } from './revision-diff.mjs';
+import { enrichJava } from './java-impact.mjs';
 
 // Graph reachability is a review hint, never a runtime assertion or another direct hit.
 export function flowCandidates(direct, viewFor, {
@@ -64,9 +65,37 @@ export function analyzeImpact(options) {
   const paths = flowCandidates(facts.direct,viewFor,options.limits);
   const report = {schemaVersion:1,rulesVersion:1,...facts,candidates:paths.candidates,gate:{status:'report',reasons:[]}};
   report.gaps.push(...paths.gaps);
+  if (options.java) {
+    const extra = enrichJava(context,{files:options.javaFiles});
+    report.java = extra.java;
+    report.evidence.push(...extra.evidence);
+    report.gaps.push(...extra.gaps);
+    if (extra.java.status !== 'complete') report.coverage.status = 'partial';
+  }
   if (report.gaps.length) report.coverage.status = 'partial';
   report.runId = createHash('sha256').update(JSON.stringify(report)).digest('hex');
   return report;
+}
+
+// Reviews can cite this run's evidence. No advice field participates in the factual digest or gate.
+export function reviewNotes(report, notes) {
+  const reject = code => ({status:'rejected',code,items:[]});
+  const shape = (obj,keys) => obj && typeof obj==='object' && !Array.isArray(obj) &&
+    Object.keys(obj).length===keys.length && keys.every(key=>Object.hasOwn(obj,key));
+  if (!shape(notes,['runId','items']) || !Array.isArray(notes.items) || !notes.items.length || notes.items.length>32) {
+    return reject('BAD_REVIEW');
+  }
+  if (notes.runId!==report.runId) return reject('STALE_REVIEW');
+  const ids = new Set(report.evidence.map(e=>e.id));
+  for (const item of notes.items) {
+    if (!shape(item,['kind','text','refs']) ||
+        !['hypothesis','counterexample','question','test-suggestion'].includes(item.kind) ||
+        typeof item.text!=='string' || !item.text.trim() || item.text.length>1000 ||
+        /[\x00-\x1f\x7f<>]/.test(item.text)) return reject('BAD_REVIEW');
+    if (!Array.isArray(item.refs) || !item.refs.length || item.refs.length>16 ||
+        new Set(item.refs).size!==item.refs.length || item.refs.some(id=>!ids.has(id))) return reject('BAD_REFERENCE');
+  }
+  return {status:'referenced',items:notes.items};
 }
 
 // Treat labels, paths and identifiers as untrusted text, including embedded newlines and Markdown.
@@ -101,6 +130,28 @@ export function renderImpact(report) {
   for (const c of report.candidates) {
     lines.push('- '+c.evidenceId+' · '+safe(c.viewId)+' · '+c.nodeIds.map(safe).join(' → ')+
       ' ('+c.steps.map(s=>safe(s.id)+' '+safe(s.kind)).join(' → ')+')');
+  }
+  if (report.java) {
+    const java = report.java;
+    lines.push('', '## Java syntax evidence', '', safe(java.status)+' · '+java.files.length+'/'+java.requested+
+      ' selected head files parsed. Candidate callers and similar guards require review.', '');
+    for (const guard of java.guards) {
+      lines.push('- '+guard.evidenceId+' · '+safe(guard.path)+' L'+guard.line+'–'+guard.endLine+
+        ' · '+safe(guard.method)+' throws '+safe(guard.exception)+' at L'+guard.throwLine+' if the guard holds.');
+      for (const step of guard.downstream) lines.push('  - '+step.evidenceId+' · possible later call '+
+        safe(step.method)+' L'+step.line+' · '+step.graphReferences+' graph references');
+      for (const h of guard.handlers) lines.push('  - '+h.evidenceId+' · catch L'+h.line+(h.returnLine?' · return L'+h.returnLine:''));
+    }
+    for (const c of java.entries) lines.push('- '+c.evidenceId+' · possible caller of '+c.guardEvidenceId+
+      ' · '+safe(c.path)+' L'+c.line+' · '+safe(c.caller));
+    for (const c of java.counterexamples) lines.push('- '+c.evidenceId+' · same condition as '+c.guardEvidenceId+
+      ' · '+safe(c.path)+' L'+c.line+(c.unchangedFile?' (unchanged file)':''));
+    if (java.guards.length) lines.push('', 'Suggested regression check: exercise both branches through each entry and compare persisted state, downstream calls and the returned result.');
+  }
+  if (report.review) {
+    lines.push('', '## Submitted notes (references checked, claims unverified)', '');
+    if (report.review.code) lines.push('Rejected · '+report.review.code);
+    for (const item of report.review.items) lines.push('- '+item.kind+' · '+item.refs.join(', ')+' · '+safe(item.text));
   }
   lines.push('', '## File pairs', '');
   for (const c of report.changes) lines.push('- '+c.fileId+' · '+safe(c.status)+' · '+

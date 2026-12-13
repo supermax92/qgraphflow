@@ -61,4 +61,4 @@ jobs:
       - run: |
           java -version
           javac -version
-          node --test skills/q-flow/scripts/{java-calls,verify-calls,call-report,validate-fix}.test.mjs tests/plugin-package.test.mjs
+          node --test skills/q-flow/scripts/{java-calls,verify-calls,call-report,validate-fix,java-impact,impact-analysis}.test.mjs tests/plugin-package.test.mjs

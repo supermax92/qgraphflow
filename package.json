@@ -39,6 +39,7 @@
     "skills/q-flow/scripts/task-review.mjs",
     "skills/q-flow/scripts/verify-calls.mjs",
     "skills/q-flow/scripts/java-calls.mjs",
+    "skills/q-flow/scripts/java-impact.mjs",
     "skills/q-flow/scripts/CallProbe.java",
     "skills/q-flow/assets/viewer-dist/index.html",
     "skills/q-flow/assets/viewer/package.json",

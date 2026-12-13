@@ -6,6 +6,8 @@ import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
 import java.io.*;
 import java.net.URI;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.regex.Pattern;
 import javax.tools.*;
@@ -26,6 +28,8 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
     }
 
     public static void main(String[] args) throws IOException {
+        boolean impact = args.length == 1 && args[0].equals("--impact");
+        if (args.length > 0 && !impact) throw new IllegalArgumentException("Unknown probe mode");
         var compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             System.err.println("JDK_UNAVAILABLE");
@@ -33,7 +37,9 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
         }
         try (var input = new BufferedReader(new InputStreamReader(System.in, UTF_8));
              var files = compiler.getStandardFileManager(null, Locale.ROOT, UTF_8)) {
-            System.out.println(json("v", 1, "kind", "start", "javaVersion", Runtime.version().feature()));
+            int version = Runtime.version().feature();
+            System.out.println(impact ? json("v", 1, "kind", "start", "javaVersion", version, "impact", true)
+                    : json("v", 1, "kind", "start", "javaVersion", version));
             int id = 0;
             for (String row; (row = input.readLine()) != null; id++) {
                 if (!row.startsWith(id + "\t")) throw new IOException("Invalid file id");
@@ -50,7 +56,7 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
                     System.out.println(json("v", 1, "id", id, "kind", "error",
                             "code", error.getCode(), "line", Math.max(error.getLineNumber(), 0)));
                 } else {
-                    var probe = new CallProbe(id, text, unit, Trees.instance(task).getSourcePositions());
+                    var probe = new CallProbe(id, text, unit, Trees.instance(task).getSourcePositions(), impact);
                     probe.scan(unit, null);
                     count = probe.count;
                 }
@@ -60,6 +66,7 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
     }
 
     private final int id;
+    private final boolean impact;
     private final String text;
     private final CompilationUnitTree unit;
     private final SourcePositions positions;
@@ -73,8 +80,9 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
     private MethodTree caller;
     private int count;
 
-    private CallProbe(int id, String text, CompilationUnitTree unit, SourcePositions positions) {
+    private CallProbe(int id, String text, CompilationUnitTree unit, SourcePositions positions, boolean impact) {
         this.id = id;
+        this.impact = impact;
         this.text = text;
         this.unit = unit;
         this.positions = positions;
@@ -129,6 +137,22 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
         return null;
     }
 
+    // Extra syntax fields are sent only to the impact analyzer, preserving the call-check protocol.
+    private void extended(String kind, int from, int to, String key, Object value, Object... pairs) {
+        if (impact) {
+            pairs = Arrays.copyOf(pairs, pairs.length + 2);
+            pairs[pairs.length - 2] = key;
+            pairs[pairs.length - 1] = value;
+        }
+        emit(kind, from, to, pairs);
+    }
+
+    private static String digest(String syntax) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(syntax.getBytes(UTF_8)));
+        } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
     // Match only after the AST modifiers; a comment or annotation is not a type-name anchor.
     private static final String TRIVIA = "(?:\\s++|//[^\\r\\n]*+|/\\*.*?\\*/)*+";
     @Override public Void visitClass(ClassTree type, Void unused) {
@@ -144,7 +168,6 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
                 Pattern.DOTALL).matcher(text).region(from, end(type));
         if (!header.lookingAt()) return gap(type);
         owner = (unit.getPackageName() == null ? "" : unit.getPackageName() + ".") + name;
-        emit("type", header.start(1), end(type), "type", owner, "imports", imports);
         classNames = new HashSet<>(fileNames);
         // Inherited member types can hide imports or package prefixes. Without binding
         // supertypes, conservatively exclude all possible member names in this unit.
@@ -153,6 +176,16 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
         for (var member : type.getMembers()) {
             if (member instanceof ClassTree inner) classNames.add(inner.getSimpleName().toString());
         }
+        hidden = classNames;
+        Tree parent = type.getExtendsClause();
+        String base = impact && parent != null ? declaredType(parent) : null;
+        if (impact && base == null && !wildcardImport && parent instanceof IdentifierTree identifier) {
+            String simple = identifier.getName().toString();
+            if (!hidden.contains(simple) && !hidden.contains("*") && imports.stream().noneMatch(t -> simple(t).equals(simple))) {
+                base = (unit.getPackageName() == null ? "" : unit.getPackageName() + ".") + simple;
+            }
+        }
+        extended("type", header.start(1), end(type), "parent", base, "type", owner, "imports", imports);
         for (var member : type.getMembers()) {
             if (member instanceof MethodTree method && method.getReturnType() != null) scan(method, null);
             else if (member instanceof VariableTree field) {
@@ -175,12 +208,53 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
             String param = text.substring(start(last), end(last));
             varargs = param.contains("...") || param.contains("\\u");
         }
-        emit("method", start(method.getReturnType()), end(method), "owner", owner,
+        String signature = impact ? digest(parameters.stream().map(p -> p.getType().toString()).toList().toString()) : null;
+        extended("method", start(method.getReturnType()), end(method), "signature", signature, "owner", owner,
                 "method", method.getName(), "arity", parameters.size(), "varargs", varargs);
         return scan(method.getBody(), null);
     }
 
     @Override public Void visitLambdaExpression(LambdaExpressionTree lambda, Void unused) { return gap(lambda); }
+
+    @Override public Void visitTry(TryTree statement, Void unused) {
+        if (!impact) return super.visitTry(statement, unused);
+        // Calls inside catch/finally are not downstream effects of the normal path.
+        scan(statement.getResources(), unused);
+        return scan(statement.getBlock(), unused);
+    }
+
+    @Override public Void visitIf(IfTree guard, Void unused) {
+        if (impact && guard.getElseStatement() == null) {
+            StatementTree then = guard.getThenStatement();
+            if (then instanceof BlockTree b && b.getStatements().size() == 1) then = b.getStatements().get(0);
+            var parent = getCurrentPath().getParentPath();
+            if (then instanceof ThrowTree stop && parent.getLeaf() instanceof BlockTree block) {
+                var container = parent.getParentPath().getLeaf();
+                if (container instanceof TryTree t && block == t.getBlock()) guard(guard, stop, block, t);
+                else if (container == caller) guard(guard, stop, block, null);
+            }
+        }
+        return super.visitIf(guard, unused);
+    }
+
+    private void guard(IfTree guard, ThrowTree stop, BlockTree block, TryTree enclosing) {
+        String exception = null;
+        if (stop.getExpression() instanceof NewClassTree creation
+                && creation.getIdentifier() instanceof IdentifierTree type) exception = type.getName().toString();
+        var handlers = new ArrayList<List<Long>>();
+        if (enclosing != null) for (var handler : enclosing.getCatches()) {
+            long returned = 0;
+            for (var statement : handler.getBlock().getStatements()) {
+                if (statement instanceof ReturnTree) { returned = line(start(statement)); break; }
+            }
+            handlers.add(List.of(line(start(handler)), line(end(handler) - 1), returned));
+        }
+        emit("guard", start(guard), end(guard), "owner", owner, "method", caller.getName(),
+                "arity", caller.getParameters().size(), "callerLine", line(start(caller.getReturnType())),
+                "scope", enclosing == null ? "method" : "try", "throwLine", line(start(stop)),
+                "exception", exception, "conditionHash", digest(guard.getCondition().toString()),
+                "blockEndLine", line(end(block) - 1), "blockEndColumn", column(end(block) - 1), "handlers", handlers);
+    }
 
     @Override public Void visitBlock(BlockTree block, Void unused) {
         var previous = locals;
@@ -236,7 +310,8 @@ public final class CallProbe extends TreePathScanner<Void, Void> {
             }
         } else if (select instanceof IdentifierTree identifier) method = identifier.getName().toString();
         else return gap(call);
-        emit("call", start(call), end(call), "owner", owner, "caller", caller.getName(),
+        extended("call", start(call), end(call), "implicit", select instanceof IdentifierTree,
+                "owner", owner, "caller", caller.getName(),
                 "callerArity", caller.getParameters().size(), "callerLine", line(start(caller.getReturnType())),
                 "method", method, "arity", call.getArguments().size(), "receiver", receiver,
                 "receiverType", receiverType, "declarationLine", declarationLine);

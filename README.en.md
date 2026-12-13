@@ -294,6 +294,10 @@ The comparison starts at the unique merge base by default. Use `--comparison dir
 
 Read `impact.md` and `impact.json` in a new directory. Check `coverage.status` and `gaps` first. A direct hit requires a matching file fingerprint on the same side. Flowchart paths are candidates for review. Missing diagrams, unverified anchors, unmapped changes and budget limits produce partial coverage. Report creation exits 0. Usage, history and write errors exit 2. The command never refreshes diagrams, runs business tests or posts PR comments.
 
+Add `--java` to check new Java guards. Repeat `--java-file src/Entry.java` to include other entry points. Only selected files are analyzed. Conditional throws, subsequent calls, potential callers and matching conditions have evidence IDs. Without a JDK the Git results are still available.
+
+For human or model feedback, save `{"runId":"original report ID","items":[{"kind":"question","text":"Do other entries check this?","refs":["E1"]}]}`. Repeat the same comparison and scan scope with `--review notes.json` and a new output directory. Only the structure and references are checked. Advice cannot change facts or gates. Stale or invalid notes are rejected with exit 1 and the machine report is retained.
+
 ### Hand off a selection from the diagram
 
 Use **Add to task** in node or edge details. You can include elements from other views and reorder them. Enter an intent, confirm edits and download `selection.json`. The draft includes the accepted graph digest, selections, context and omissions. It grants no write permissions and includes no source excerpts. If you edited the diagram, save the corresponding graph too.

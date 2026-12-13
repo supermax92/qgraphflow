@@ -214,3 +214,55 @@ test('only same-block locals with unambiguous written types can bind the receive
     assert.equal(call.receiverType, expected, name);
   }
 });
+
+test('impact records are opt-in and scoped to direct throws, without source snippets or handler calls', t => {
+  const input = [{file:'Test.java', text:[
+    'import api.Base;',
+    'class Test extends Base {',
+    '  void run(int n) {',
+    '    if (n < 0) throw new Error();',
+    '    try {',
+    '      if (n < 0) { throw new Error("private value"); }',
+    '      if (n > 1) throw new Error(); else other();',
+    '      if (n > 2) { log(); throw new Error(); }',
+    '      this.normal();',
+    '      Runnable r = () -> lambda();',
+    '      class Local { void m() { nested(); } }',
+    '    } catch (Error e) { report(); return; }',
+    '      finally { cleanup(); }',
+    '    tail();',
+    '  }',
+    '}'
+  ].join('\n')}];
+  const original = parseJava(input);
+  if (!available(t,original)) return;
+  const plain = original.files.get('Test.java');
+  assert.ok(!Object.hasOwn(plain,'guards'));
+  assert.ok(plain.calls.some(c => c.method === 'cleanup'));
+  const enhanced = parseJava(input,{impact:true});
+  const facts = enhanced.files.get('Test.java');
+  assert.deepEqual(facts.guards.map(g=>[g.scope,g.line,g.throwLine]),[['method',4,4],['try',6,6]]);
+  assert.equal(facts.guards[0].conditionHash,facts.guards[1].conditionHash);
+  assert.equal(facts.guards[1].exception,'Error');
+  assert.deepEqual(facts.guards[1].handlers,[[12,12,12]]);
+  assert.equal(facts.types[0].parent,'api.Base');
+  assert.match(facts.methods[0].signature,/^[a-f0-9]{64}$/);
+  assert.deepEqual(facts.calls.map(c=>c.method),['other','log','normal','tail']);
+  assert.equal(facts.calls[2].implicit,false);
+  assert.equal(facts.calls[3].implicit,true);
+  assert.doesNotMatch(JSON.stringify(facts),/private value|n < 0/);
+});
+
+test('impact mode requires its own protocol marker and validated guard ranges', () => {
+  const marked = {...header, impact:true};
+  const guard = {v:1,id:0,kind:'guard',line:1,column:1,endLine:1,endColumn:4,owner:'A',method:'f',
+    arity:0,callerLine:1,scope:'try',throwLine:1,exception:null,conditionHash:'a'.repeat(64),
+    blockEndLine:1,blockEndColumn:9,handlers:[]};
+  for (const bad of [{throwLine:2},{conditionHash:'text'}, {scope:'else'}, {blockEndColumn:1},
+      {handlers:[[0,0,0]]},{extra:'untrusted'}]) {
+    const spawn = () => output(marked,{...guard,...bad},{...end(0),count:1});
+    assert.equal(parseJava([input[0]],{spawn,impact:true}).files.get(input[0].file).error,'PROBE_FAILED');
+  }
+  assert.equal(parseJava([input[0]],{impact:true,spawn:()=>output(header,end(0))}).files.get(input[0].file).error,'PROBE_FAILED');
+  assert.equal(parseJava([input[0]],{spawn:()=>output(marked,end(0))}).files.get(input[0].file).error,'PROBE_FAILED');
+});

@@ -188,7 +188,7 @@ export function collectComparison({repoRoot,base,head,comparison='merge-base',gr
     else { hunks.unmapped++; gaps.push({code:'UNMAPPED_HUNK',hunkId:h.hunkId}); }
   }
   facts.coverage = {status:gaps.length?'partial':'complete',files,hunks};
-  return { facts, snapshots, viewFor: ref=>views.get(keyFor(ref.side,ref.graphPath,ref.viewId)) };
+  return { facts, snapshots, views, viewFor: ref=>views.get(keyFor(ref.side,ref.graphPath,ref.viewId)) };
 }
 
 export function compareSources(options) { return collectComparison(options).facts; }

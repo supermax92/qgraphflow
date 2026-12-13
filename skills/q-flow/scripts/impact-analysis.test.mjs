@@ -55,3 +55,42 @@ test('read-only CLI produces deterministic reports outside the checkout and refu
   assert.equal(fs.readFileSync(path.join(dir,'second/impact.md'),'utf8'),before);
   assert.deepEqual(fs.readdirSync(path.join(dir,'out')).sort(),['impact.json','impact.md']);
 });
+
+test('optional Java enrichment preserves direct evidence when unavailable, and review text is bound to the facts', t => {
+  const opts = historical(t);
+  const bin = path.resolve(import.meta.dirname,'../../../bin/qgraphflow.mjs');
+  const notes = path.join(opts.repoRoot,'review.json');
+  const check = (name, flags, expected) => {
+    const output = path.join(opts.repoRoot,name);
+    const result = spawnSync(process.execPath,[bin,'impact','--base',opts.base,'--head',opts.head,
+      '--repo-root',opts.repoRoot,'--graph',graphPath,'--output',output,...flags],{encoding:'utf8'});
+    assert.equal(result.status,expected,result.stderr);
+    return JSON.parse(fs.readFileSync(path.join(output,'impact.json'),'utf8'));
+  };
+  const base = analyzeImpact(opts);
+  assert.ok(!base.java);
+  const java = check('java',['--java'],0);
+  assert.deepEqual(java.direct,base.direct);
+  if (java.gaps.some(g=>g.code==='JDK_UNAVAILABLE') && process.env.QGF_TEST_REQUIRE_JDK!=='1') {
+    assert.equal(java.java.status,'skipped');
+  } else {
+    assert.equal(java.java.guards[0].line,137);
+    assert.equal(java.java.guards[0].downstream.find(c=>c.line===205 && c.method==='pay').graphReferences,6);
+  }
+  const note = {kind:'test-suggestion',text:'Check the response',refs:[base.evidence[0].id]};
+  const write = (item, runId=base.runId) => fs.writeFileSync(notes,JSON.stringify({runId,items:[item]}));
+  write(note);
+  const reviewed = check('review',['--review',notes],0);
+  assert.equal(reviewed.runId,base.runId);
+  assert.deepEqual(reviewed.review.items,[note]);
+  assert.deepEqual(reviewed.direct,base.direct);
+  for (const [index,bad] of [{...note,kind:'verified'}, {...note,passed:true},
+    {...note,refs:['J10000']},{...note,text:'<script>bad()</script>'},note].entries()) {
+    write(bad,index===4?'stale':base.runId);
+    const rejected=check('bad'+index,['--review',notes],1);
+    assert.equal(rejected.review.status,'rejected');
+    assert.deepEqual(rejected.direct,base.direct);
+    assert.deepEqual(rejected.gate,base.gate);
+    assert.deepEqual(rejected.review.items,[]);
+  }
+});
