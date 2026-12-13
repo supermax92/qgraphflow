@@ -135,7 +135,7 @@ test('the distributed plugin runs independently from its installed location', t 
     '.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json',
     'skills/q-flow/SKILL.md', 'skills/q-flow/agents/openai.yaml',
     'skills/q-flow/references/graph-schema.md', 'skills/q-flow/references/guided-intake.md',
-    'skills/q-flow/references/layout-routing.md',
+    'skills/q-flow/references/layout-routing.md', 'skills/q-flow/references/review-workflows.md',
     'skills/q-flow/assets/viewer-dist/index.html',
     'skills/q-flow/assets/layout-dist/worker.mjs', 'skills/q-flow/assets/layout-dist/ELK-LICENSE.md',
     'skills/q-flow/scripts/compile-layout.mjs', 'skills/q-flow/scripts/compile-sequence.mjs',
@@ -147,6 +147,7 @@ test('the distributed plugin runs independently from its installed location', t 
     'skills/q-flow/scripts/impact.mjs', 'skills/q-flow/scripts/impact-analysis.mjs', 'skills/q-flow/scripts/write-outputs.mjs',
     'skills/q-flow/scripts/task.mjs', 'skills/q-flow/scripts/task-review.mjs',
     'skills/q-flow/scripts/task-preview.mjs',
+    'skills/q-flow/scripts/anchor-check.mjs',
     'skills/q-flow/scripts/verify-calls.mjs', 'skills/q-flow/scripts/java-calls.mjs', 'skills/q-flow/scripts/CallProbe.java',
     'skills/q-flow/scripts/java-impact.mjs',
     'skills/q-flow/scripts/generate-viewer.mjs', 'skills/q-flow/scripts/validate-graph.mjs',
@@ -160,7 +161,7 @@ test('the distributed plugin runs independently from its installed location', t 
   // Fixed ELK runtime adds about 1.6MB; retain a bounded total install budget.
   assert.ok(packed.unpackedSize < 4_000_000, `Unexpected install size: ${packed.unpackedSize}`);
   assert.deepEqual([...files].filter(file => file.startsWith('skills/q-flow/references/')).sort(),
-    [...['acceptance', 'evidence-sources', 'graph-common', 'graph-schema', 'guided-intake', 'layout-routing'], ...['architecture', 'class', 'dataflow', 'deployment', 'er', 'flowchart', 'sequence', 'state', 'usecase'].map(type => `types/${type}`), 'viewer-development', 'visual-contract']
+    [...['acceptance', 'evidence-sources', 'graph-common', 'graph-schema', 'guided-intake', 'layout-routing', 'review-workflows'], ...['architecture', 'class', 'dataflow', 'deployment', 'er', 'flowchart', 'sequence', 'state', 'usecase'].map(type => `types/${type}`), 'viewer-development', 'visual-contract']
       .map(name => `skills/q-flow/references/${name}.md`).sort());
   assert.ok(![...files].some(file => file.startsWith('docs/readme/') || /^docs\/clients\.(?!zh-CN)[^.]+\.md$/.test(file)), 'Only the Chinese and English READMEs and guides are published');
   for (const file of files) {

@@ -7,6 +7,7 @@ import { indexGraph } from '../assets/viewer/src/graph-evidence.js';
 import { validateGraphInput } from '../assets/viewer/src/graph-validation.js';
 import { graphsOf, viewIdOf } from '../assets/viewer/src/view-identity.js';
 import { createGitSnapshot, isRepoPath, listChanges, resolveCommit } from './git-snapshot.mjs';
+import { anchorIssue } from './anchor-check.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 const digest = data => sha(stableJson(data));
@@ -123,15 +124,20 @@ export async function prepareTask({repoRoot, base, graph: file, policy, selectio
   const start = resolveCommit(root,base);
   const snapshot = createGitSnapshot(root,start);
   const views = new Map(graphsOf(graph).map(view=>[viewIdOf(view),view]));
+  const index = indexGraph(graph);
   const evidence = [], seen = new Set();
   for (const ref of [...rebuilt.context.elements,...rebuilt.context.related]) {
-    for (const {file,lineStart,lineEnd} of ref.anchors ?? []) {
+    for (const {source} of index.anchorsOf(ref)) {
+      const {file,lineStart,lineEnd=lineStart} = source;
       const key = JSON.stringify([file,lineStart,lineEnd]);
       const entry = snapshot.read(file);
-      const expected = views.get(ref.viewId)?.meta?.sourceFiles?.[file];
+      const view = views.get(ref.viewId);
+      const expected = view.meta.sourceFiles?.[file];
       if (expected !== undefined) requireThat(entry.blob === expected,'STALE_SOURCE');
+      // Equal ranges may carry different symbols or pending drift across views.
+      const issue = anchorIssue(view,ref,source,entry);
+      requireThat(!issue,issue);
       if (seen.has(key)) continue;
-      requireThat(lineStart > 0 && lineStart <= lineEnd && lineEnd <= entry.lines.length, 'UNBOUND_ANCHOR');
       evidence.push({id:'E'+(evidence.length+1),file,lineStart,lineEnd,blob:entry.blob});
       seen.add(key);
     }
@@ -229,7 +235,7 @@ function saveReceipt(file, value) {
   else save(file,data);
 }
 
-export async function reviewTask({task,head,response}) {
+async function inspectTask({task,head,response}) {
   const root = taskRoot(task);
   const recordFile = path.join(root,'private/record.json'), grantFile = path.join(root,'private/grant.json');
   const original = path.join(root,'private/before.graph.json');
@@ -269,24 +275,58 @@ export async function reviewTask({task,head,response}) {
   const report = {status, binding, changes, coverage:'committed-files-only', businessTests:'not-run',
     decision:reply.decision, reason:reply.reason, evidence:reply.evidence, requests:reply.requests, ops:reply.ops};
   await assertCurrent();
-  saveReceipt(path.join(root,'review','review-'+digest(binding)+'.json'),report);
-  if (reply.decision==='requestScope') {
-    saveReceipt(path.join(root,'private/request.json'),{...binding,response:responsePath});
-  }
   return {record,report,graph,candidate,assertCurrent};
+}
+
+// Serialize local decisions with grants. An append-only sequence makes superseded
+// requests recognizable even if a previous response is submitted under a new name.
+async function withDecisions(task, operation) {
+  const root = taskRoot(task), dir = path.join(root,'private');
+  const lock = path.join(dir,'decision.lock');
+  fs.mkdirSync(lock,{mode:0o700});
+  try {
+    const entries = fs.readdirSync(dir).filter(name=>/^decision-\d+\.json$/.test(name)).sort();
+    const decisions = entries.map(name=>parse(read(path.join(dir,name)),'BAD_RECORD',12));
+    return await operation(root, decisions);
+  } finally { fs.rmdirSync(lock); }
+}
+
+export async function reviewTask(options) {
+  return withDecisions(options.task, async (root, decisions) => {
+    const result = await inspectTask(options);
+    const {report} = result, {binding,decision,reason,requests,evidence} = report;
+    if (binding.version===1) {
+      const id = digest({decision,reason,requests,evidence,taskDigest:binding.taskDigest});
+      const latest = decisions.at(-1);
+      if (decision==='requestScope' && latest?.id!==id) {
+        requireThat(!decisions.some(entry=>entry.id===id),'STALE_RESPONSE');
+      }
+      if (latest?.responseDigest!==binding.responseDigest || latest.head!==binding.head) {
+        const name = 'decision-'+String(decisions.length+1).padStart(8,'0')+'.json';
+        save(path.join(root,'private',name),serialize({ ...binding,id,decision,response:path.resolve(options.response) }));
+      }
+    }
+    saveReceipt(path.join(root,'review','review-'+digest(binding)+'.json'),report);
+    return result;
+  });
 }
 
 // Grant is a separate local action. Only a previously reviewed request may be selected.
 // Granting a field freezes the reviewed commit. The original code diff remains auditable.
-export async function grantTask({task,head,request,viewId,kind,id,field,freezeCode}) {
-  const root = taskRoot(task);
+export async function grantTask(options) {
+  return withDecisions(options.task,(root,decisions)=>grantCurrent(root,decisions.at(-1),options));
+}
+
+async function grantCurrent(root,ticket,{task,head,request,viewId,kind,id,field,freezeCode}) {
   const file = path.join(root,'private/grant.json');
   requireThat(!fs.existsSync(file),'STALE_GRANT');
   requireThat(freezeCode===true && Number.isSafeInteger(request) && request>=1, 'GRANT_MISMATCH');
-  const ticket = parse(read(path.join(root,'private/request.json')),'BAD_RECORD',12);
+  requireThat(ticket?.decision==='requestScope','STALE_GRANT');
   unchanged(ticket.response,ticket.responseDigest);
-  const {record,report,graph,assertCurrent} = await reviewTask({task,head,response:ticket.response});
-  requireThat(report.binding.head===ticket.head && report.binding.taskDigest===ticket.taskDigest,'STALE_REVIEW');
+  // Recheck without recording a new decision. Grant must never reactivate an old request.
+  const {record,report,graph,assertCurrent} = await inspectTask({task,head,response:ticket.response});
+  requireThat(report.binding.head===ticket.head && report.binding.taskDigest===ticket.taskDigest &&
+    report.binding.responseDigest===ticket.responseDigest,'STALE_REVIEW');
   const ref = {viewId,kind,id,field};
   requireThat(report.decision==='requestScope' && isDeepStrictEqual(report.requests[request-1],ref),'GRANT_MISMATCH');
   const target = indexGraph(graph).find(ref);

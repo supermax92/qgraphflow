@@ -1,12 +1,14 @@
 ---
 name: q-flow
-description: Create, audit or refresh evidence-grounded interactive software diagrams from source, schemas, config, or requirements; deliver offline HTML, graph JSON and SVG.
+description: Create, audit or refresh evidence-grounded software diagrams. Verify Java calls, review PR impact or hand off scoped coding tasks. Deliver offline HTML, JSON and SVG.
 argument-hint: "[module or flow] [what the diagram should answer]"
 ---
 
 # Q flow
 
 Offline HTML diagrams with SVG/PNG downloads.
+
+For Java call checks, PR impact or coding tasks, follow [review-workflows.md](references/review-workflows.md) first. A selection grants no permissions.
 
 ## Intake
 

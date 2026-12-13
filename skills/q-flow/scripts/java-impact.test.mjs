@@ -129,3 +129,29 @@ test('partial or ambiguous guards remain unknown, and limits report truncation',
   assert.equal(limited.evidence.length,2);
   assert.ok(limited.gaps.some(g=>g.code==='JAVA_EVIDENCE_LIMIT'));
 });
+
+test('matching Git blobs cannot promote stale anchors or hide an off-graph caller', t => {
+  const context = example(t);
+  const file = 'Payment.java', entry = 'Entry.java';
+  const sourceFiles = Object.fromEntries([file,entry].map(name=>[name,context.snapshots.head.read(name).blob]));
+  const save = {file,lineStart:5,symbol:'save'};
+  context.views.set(JSON.stringify(['head','graph.json','test']), {
+    meta:{viewId:'test',sourceFiles,sourceDrift:[{file,elements:['pending']}]},
+    nodes:[
+      {id:'valid',source:save},
+      {id:'pending',source:save},
+      {id:'unbound',source:{...save,symbol:'missing'}},
+      {id:'outside',source:{...save,lineEnd:500}}
+    ],
+    edges:[]
+  });
+  context.views.set(JSON.stringify(['head','graph.json','callers']), {
+    meta:{viewId:'callers',sourceFiles},
+    nodes:[{id:'false-caller',source:{file:entry,lineStart:3,symbol:'missing'}}],
+    edges:[]
+  });
+  const result = enrichJava(context,{files:[entry]});
+  if (!available(t,result)) return;
+  assert.equal(result.java.guards[0].downstream[0].graphReferences,1);
+  assert.deepEqual(result.java.entries.map(e=>e.line),[3,4]);
+});

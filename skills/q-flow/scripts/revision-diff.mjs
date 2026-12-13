@@ -3,6 +3,7 @@ import { enumerateAnchors, indexGraph } from '../assets/viewer/src/graph-evidenc
 import { validateGraph } from '../assets/viewer/src/graph-validation.js';
 import { viewIdOf } from '../assets/viewer/src/view-identity.js';
 import { createGitSnapshot, isRepoPath, listChanges, resolveComparison } from './git-snapshot.mjs';
+import { anchorIssue, pendingAnchor } from './anchor-check.mjs';
 import { diffEntries, mapSpan } from './diff-hunks.mjs';
 
 const MiB = 1024 * 1024;
@@ -90,16 +91,6 @@ function readViews(snapshot, side, graphPath, facts) {
   return usable;
 }
 
-function stale(view, anchor) {
-  const alarms = view.meta.sourceDrift;
-  if (alarms === undefined) return false;
-  if (!Array.isArray(alarms)) return true;
-  const edge = anchor.kind==='edge' && view.edges.find(e=>e.id===anchor.id);
-  return alarms.some(alarm => Array.isArray(alarm?.elements) && alarm.elements.length
-    ? [anchor.id,edge?.source,edge?.target].some(id=>alarm.elements.includes(id))
-    : !alarm?.file || alarm.file===anchor.source.file);
-}
-
 // Bind each anchor separately. Matching fingerprints on a different view do not authenticate this view.
 function mapChanges(facts, snapshots, side, graphPath, views, viewMap, indexedChanges) {
   const graph = {diagrams:views}, index = indexGraph(graph);
@@ -110,7 +101,7 @@ function mapChanges(facts, snapshots, side, graphPath, views, viewMap, indexedCh
     const view = views[anchor.graphIndex], {file,lineStart,lineEnd=lineStart} = anchor.source;
     const ref = {side,graphPath,...reference(anchor)};
     const gap = code => facts.gaps.push({...ref,code,path:file});
-    if (stale(view,anchor)) { gap('PENDING_DRIFT'); continue; }
+    if (pendingAnchor(view,anchor,anchor.source)) { gap('PENDING_DRIFT'); continue; }
     const pinned = view.meta.sourceFiles?.[file];
     if (!pinned || !isRepoPath(file)) { gap('ANCHOR_UNVERIFIED'); continue; }
     const change = indexedChanges.get(file);
@@ -119,7 +110,8 @@ function mapChanges(facts, snapshots, side, graphPath, views, viewMap, indexedCh
     try { entry = snapshots[side].read(file); }
     catch { gap('SOURCE_UNAVAILABLE'); continue; }
     if (pinned === entry.blob) {
-      if (lineEnd > entry.lines.length) gap('ANCHOR_OUT_OF_RANGE');
+      const issue = anchorIssue(view,anchor,anchor.source,entry);
+      if (issue) gap(issue);
       else trusted.add(identity(anchor));
       continue;
     }
@@ -130,7 +122,7 @@ function mapChanges(facts, snapshots, side, graphPath, views, viewMap, indexedCh
         oldStart:h.newStart,oldCount:h.newCount,newStart:h.oldStart,newCount:h.oldCount
       }));
       const moved = lineEnd<=other.lines.length && mapSpan(hunks,lineStart,lineEnd);
-      if (moved && moved.lineEnd<=entry.lines.length) {
+      if (moved && !anchorIssue(view,anchor,{...anchor.source,...moved},entry)) {
         facts.moved.push({...ref,path:file,binding:'mapped',original:{lineStart,lineEnd},...moved});
         continue;
       }

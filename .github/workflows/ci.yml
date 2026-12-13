@@ -30,6 +30,14 @@ jobs:
       - run: npm ci --prefix skills/q-flow/assets/viewer
       - run: npm run build --prefix skills/q-flow/assets/viewer
       - run: node --test tests/*.test.mjs skills/q-flow/scripts/*.test.mjs
+      - name: Verify opt-in workflows without Java
+        run: |
+          tools=$(mktemp -d)
+          for bin in node git sh; do
+            ln -s "$(command -v "$bin")" "$tools/$bin"
+          done
+          unset JAVA_HOME
+          PATH="$tools" node --test skills/q-flow/scripts/{java-calls,call-report,java-impact,impact-analysis,task-review,task-preview,task-grant}.test.mjs
       - run: node skills/q-flow/scripts/validate-graph.mjs examples/jeepay/collection.graph.json --input-only --repo-root "$JEEPAY_REPO_ROOT"
       - run: node skills/q-flow/scripts/generate-viewer.mjs examples/jeepay/collection.graph.json output/jeepay --repo-root "$JEEPAY_REPO_ROOT"
       - run: npm run package
@@ -61,4 +69,4 @@ jobs:
       - run: |
           java -version
           javac -version
-          node --test skills/q-flow/scripts/{java-calls,verify-calls,call-report,validate-fix,java-impact,impact-analysis}.test.mjs tests/plugin-package.test.mjs
+          node --test skills/q-flow/scripts/{java-calls,verify-calls,call-report,validate-fix,java-impact,impact-analysis,task-preview}.test.mjs tests/plugin-package.test.mjs

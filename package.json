@@ -38,6 +38,7 @@
     "skills/q-flow/scripts/task.mjs",
     "skills/q-flow/scripts/task-review.mjs",
     "skills/q-flow/scripts/task-preview.mjs",
+    "skills/q-flow/scripts/anchor-check.mjs",
     "skills/q-flow/scripts/verify-calls.mjs",
     "skills/q-flow/scripts/java-calls.mjs",
     "skills/q-flow/scripts/java-impact.mjs",

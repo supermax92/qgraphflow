@@ -1,4 +1,5 @@
 import { enumerateAnchors } from '../assets/viewer/src/graph-evidence.js';
+import { anchorIssue } from './anchor-check.mjs';
 import { isRepoPath } from './git-snapshot.mjs';
 import { parseJava as probe } from './java-calls.mjs';
 
@@ -19,10 +20,11 @@ function graphReferences(views, head) {
   const anchors = new Map();
   for (const [identity,view] of views) {
     const [side] = JSON.parse(identity);
-    if (side !== 'head' || view.meta.sourceDrift?.length) continue;
-    for (const {source:{file,lineStart,lineEnd = lineStart}} of enumerateAnchors(view)) {
+    if (side !== 'head') continue;
+    for (const ref of enumerateAnchors(view)) {
+      const {file,lineStart,lineEnd = lineStart} = ref.source;
       const record = head.get(file)?.entry;
-      if (!record || view.meta.sourceFiles?.[file] !== record.blob || lineEnd > record.lines.length) continue;
+      if (!record || view.meta.sourceFiles?.[file] !== record.blob || anchorIssue(view,ref,ref.source,record)) continue;
       if (!anchors.has(file)) anchors.set(file, []);
       anchors.get(file).push([lineStart,lineEnd]);
     }

@@ -14,6 +14,7 @@ import { requireDiagramQuality, qualityFailure } from '../assets/viewer/src/layo
 import { operandScopes } from '../assets/viewer/src/sequence-fragments.js';
 import { callsMissingExecutions } from '../assets/viewer/src/sequence-executions.js';
 import { detectDrift, driftItems, fingerprintFiles, formatDrift, headCommit, viewAlarms } from './source-drift.mjs';
+import { symbolTerm, symbolLines } from './anchor-check.mjs';
 import { createSourceSnapshot } from './source-snapshot.mjs';
 import { parseJava as parseJavaSources } from './java-calls.mjs';
 import { verifyCalls } from './verify-calls.mjs';
@@ -307,13 +308,6 @@ export function changesReport(input, repoRoot) {
   return sections.length ? [`## Source changes affecting ${title}`, '', ...sections].join('\n') : `No source changes affect ${title}.\n`;
 }
 
-// ponytail: a whole-word text match on the symbol's last segment, not a definition parser. A mention left inside the
-// range (a comment, a call) still passes after the definition moved; add per-language definition rules if that bites.
-const symbolTerm = symbol => symbol.split(/[^\p{L}\p{N}_$]+/u).filter(Boolean).at(-1);
-const symbolLines = (lines, term) => {
-  const word = new RegExp(`(?<![\\p{L}\\p{N}_$])${term.replaceAll('$', '\\$')}(?![\\p{L}\\p{N}_$])`, 'u');
-  return lines.flatMap((line, index) => word.test(line) ? [index + 1] : []);
-};
 const foundAt = lines => lines.length ? `found at line${lines.length > 1 ? 's' : ''} ${lines.slice(0, 5).join(', ')}${lines.length > 5 ? ` and ${lines.length - 5} more` : ''}` : 'not found in the file';
 
 // Checks the explicitly selected working tree, not the revision named in sourceRef or the meaning of a claim.

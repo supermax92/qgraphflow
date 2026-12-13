@@ -81,3 +81,25 @@ test('do not trust sourceRef, stale anchors or duplicate views, even on an exact
   delete graph.meta.sourceFiles;
   assert.equal(run(graph).direct.length, 0);
 });
+
+test('refreshed fingerprints cannot validate a vanished symbol or a pending edge endpoint', t => {
+  const {dir,put,stamp,commit} = repository(t);
+  const graph = demo();
+  graph.nodes.push({id:'m',label:'End',kind:'component'});
+  graph.edges.push({id:'e',source:'n',target:'m',kind:'call',evidence:'source',label:'Pay',
+    site:{file:'f',lineStart:2,symbol:'p.pay'}});
+  put('f','class Order\np.pay();\n');
+  stamp(graph);
+  const base=commit();
+  put('f','class Order\np.refund();\n');
+  stamp(graph);
+  const run = () => compareSources({repoRoot:dir,base,head:commit(),graphs:[graphPath]});
+  const facts = run();
+  assert.deepEqual(facts.direct.map(d=>[d.side,d.id]),[['left','e']]);
+  assert.equal(facts.coverage.status,'partial');
+  assert.ok(facts.gaps.some(g=>g.code==='ANCHOR_SYMBOL_MISMATCH' && g.side==='head'));
+  graph.edges[0].site.symbol='p.refund';
+  graph.meta.sourceDrift = [{file:'f',elements:['n']}];
+  stamp(graph);
+  assert.ok(run().gaps.some(g=>g.code==='PENDING_DRIFT' && g.id==='e'));
+});
