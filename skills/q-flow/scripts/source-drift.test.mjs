@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { collection, repoRoot, source } from '../../../tests/jeepay.mjs';
+import { collection, jeepay, repoRoot, source } from '../../../tests/jeepay.mjs';
 import { mapLine, parseHunks } from './source-drift.mjs';
 import { changesReport, fixGraphFile, stampSourceFiles, verifySourceEvidence } from './validate-graph.mjs';
 import { driftedElements } from '../assets/viewer/src/source-changes.js';
@@ -48,10 +48,55 @@ test('a stamped Jeepay collection passes unchanged and records every anchored fi
 test('lines that only moved pass and their anchors follow them', t => {
   const { dir, graph } = baseline(t), anchor = site(graph, 'sequence', 'm3'), old = anchor.lineStart;
   insertAfter(dir, anchor.file, 70, '    // housekeeping comment\n    // with no behaviour change\n');
-  const evidence = verifySourceEvidence(graph, dir);
+  const trace = new Map();
+  const evidence = verifySourceEvidence(graph, dir, { trace });
   assert.equal(evidence.status, 'passed');
   assert.ok(evidence.drift.realigned > 0);
   assert.equal(anchor.lineStart, old + 3);
+  assert.equal(trace.get(anchor), 'checked');
+});
+
+test('listed and checked sites on the same line keep distinct outcomes and the legacy count', () => {
+  const graph = { diagrams: [jeepay('relations'), jeepay('sequence')] };
+  const message = site(graph, 'sequence', 'm4'), call = site(graph, 'relations', 'r7');
+  assert.deepEqual(message, call);
+  view(graph, 'sequence').meta.sourceDrift = [{ file: message.file, line: message.lineStart, elements: ['m4'], change: 'pending' }];
+  assert.throws(() => verifySourceEvidence(graph, repoRoot), /Unresolved source drift/);
+  const trace = new Map();
+  const evidence = verifySourceEvidence(graph, repoRoot, { pendingDrift: 'show', trace });
+  assert.equal(evidence.checked, 40);
+  assert.equal(trace.size, 40);
+  assert.equal(trace.get(message), 'listed');
+  assert.equal(trace.get(call), 'checked');
+});
+
+test('an exemption on a shared source object survives a checked use in either order', () => {
+  const shared = site(collection, 'sequence', 'm4');
+  const graph = { nodes: [{ id: 'first', source: shared }, { id: 'second', source: shared }] };
+  for (const i of [0, 1]) {
+    const trace = new Map(), exempt = new Set([`diagrams[0].nodes[${i}].source`]);
+    const evidence = verifySourceEvidence(graph, repoRoot, { pendingDrift: 'allow', exempt, trace });
+    assert.equal(evidence.checked, 2);
+    assert.equal(trace.get(shared), 'exempt');
+  }
+});
+
+test('missing repository roots leave all anchors skipped', () => {
+  const graph = jeepay('sequence'), trace = new Map();
+  const evidence = verifySourceEvidence(graph, undefined, { trace });
+  assert.equal(evidence.status, 'skipped');
+  assert.equal(trace.size, evidence.references);
+  assert.deepEqual(new Set(trace.values()), new Set(['skipped']));
+});
+
+test('a symbol mismatch leaves both the checked and invalid anchors identifiable', () => {
+  const good = { ...site(collection, 'sequence', 'm4'), symbol: 'IPaymentService.pay' };
+  const bad = { ...good, symbol: 'IPaymentService.missingMethod' };
+  const graph = { nodes: [{ id: 'paid', source: good }, { id: 'invalid', source: bad }] };
+  const trace = new Map();
+  assert.throws(() => verifySourceEvidence(graph, repoRoot, { trace }), /Invalid source evidence:[\s\S]*nodes\[1\]\.source.*missingMethod/);
+  assert.equal(trace.get(good), 'checked');
+  assert.equal(trace.get(bad), 'invalid');
 });
 
 test('a rewritten anchored line is reported with the elements it carries', t => {

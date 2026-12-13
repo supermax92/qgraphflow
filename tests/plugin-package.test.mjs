@@ -141,6 +141,7 @@ test('the distributed plugin runs independently from its installed location', t 
     'skills/q-flow/scripts/compile-layout.mjs', 'skills/q-flow/scripts/compile-sequence.mjs',
     'skills/q-flow/assets/viewer/src/graph-validation.js', 'skills/q-flow/assets/viewer/src/layout-quality.js',
     'skills/q-flow/assets/viewer/src/graph-evidence.js',
+    'skills/q-flow/scripts/source-snapshot.mjs',
     'skills/q-flow/scripts/generate-viewer.mjs', 'skills/q-flow/scripts/validate-graph.mjs',
     'skills/q-flow/assets/viewer/src/radix-colors.js',
     'skills/q-flow/assets/viewer/src/edge-routing.js', 'skills/q-flow/assets/viewer/src/diagrams/registry.js',
@@ -183,6 +184,14 @@ test('the distributed plugin runs independently from its installed location', t 
     }
   }
   const installedManifest = readJson(path.join(plugin, 'package.json'));
+  fs.writeFileSync(path.join(temp, 'source.txt'), 'known bytes');
+  run(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { createSourceSnapshot } from './skills/q-flow/scripts/source-snapshot.mjs';
+    const snapshot = createSourceSnapshot(process.argv[1]);
+    assert.deepEqual(snapshot.read('source.txt').bytes, Buffer.from('known bytes'));
+    snapshot.assertUnchanged();
+  `, temp], plugin);
   run(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import { enumerateAnchors, indexGraph } from './skills/q-flow/assets/viewer/src/graph-evidence.js';

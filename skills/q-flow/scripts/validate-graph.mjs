@@ -14,6 +14,7 @@ import { requireDiagramQuality, qualityFailure } from '../assets/viewer/src/layo
 import { operandScopes } from '../assets/viewer/src/sequence-fragments.js';
 import { callsMissingExecutions } from '../assets/viewer/src/sequence-executions.js';
 import { detectDrift, driftItems, fingerprintFiles, formatDrift, headCommit, viewAlarms } from './source-drift.mjs';
+import { createSourceSnapshot } from './source-snapshot.mjs';
 export { DIAGRAM_TYPES, diagramTypeOf } from '../assets/viewer/src/diagrams/registry.js';
 export { graphsOf, reviewComposition, validateGraph, validateGraphInput } from '../assets/viewer/src/graph-validation.js';
 
@@ -196,7 +197,11 @@ export function fixGraphFile(inputPath, { repoRoot, ...options } = {}) {
   }
   // The listed drift is the author's work, not a reason to keep the realigned anchors and fresh baseline unwritten.
   if (!errors.length && repoRoot !== undefined) {
-    try { verifySourceEvidence(graph, repoRoot, { pendingDrift: 'allow', exempt: anchors.exempt }); } catch (error) { errors = error.message.split('\n- ').slice(1); }
+    try { verifySourceEvidence(graph, repoRoot, { pendingDrift: 'allow', exempt: anchors.exempt }); }
+    catch (error) {
+      const items = error.message.split('\n- ').slice(1);
+      errors = items.length ? items : [error.message];
+    }
   }
   if (errors.length) return { changes, blocked, errors, written: false, drift: anchors.drift, relayout: migrated.relayout };
   if (repoRoot !== undefined) changes.push(...stampSourceFiles(graph, repoRoot));
@@ -232,7 +237,8 @@ export function stampSourceFiles(input, repoRoot) {
 // Without one, a drifted node source or edge site whose symbol occurs exactly once in its file is re-anchored; the
 // range moves with it and keeps its span. Several matches need a judgement about which one is the definition, so they are only reported.
 export function applyAnchorFixes(input, repoRoot) {
-  const changes = [], blocked = [], { read } = sourceReader(repoRoot), graphs = graphsOf(input), all = sourceAnchors(input);
+  const changes = [], blocked = [], graphs = graphsOf(input), all = sourceAnchors(input);
+  const { readLines: read } = createSourceSnapshot(repoRoot);
   const drift = detectDrift(graphs, { repoRoot, anchors: all, read, term: symbolTerm });
   const moved = new Set(), exempt = new Set();
   if (drift) {
@@ -280,7 +286,8 @@ export function applyAnchorFixes(input, repoRoot) {
 // Markdown for a pull request comment: per view, every listed (meta.sourceDrift) or newly detected source change with
 // the readable names of the elements it touches, file:line, the change and the old and new code.
 export function changesReport(input, repoRoot) {
-  const graphs = graphsOf(input), anchors = sourceAnchors(input), { read } = sourceReader(repoRoot);
+  const graphs = graphsOf(input), anchors = sourceAnchors(input);
+  const { readLines: read } = createSourceSnapshot(repoRoot);
   const live = detectDrift(graphs, { repoRoot, anchors, read, term: symbolTerm })?.alarms ?? [];
   const title = input.meta?.title ?? graphs[0]?.meta?.title ?? 'diagram';
   const sections = graphs.flatMap((graph, graphIndex) => {
@@ -306,39 +313,16 @@ const symbolLines = (lines, term) => {
 };
 const foundAt = lines => lines.length ? `found at line${lines.length > 1 ? 's' : ''} ${lines.slice(0, 5).join(', ')}${lines.length > 5 ? ` and ${lines.length - 5} more` : ''}` : 'not found in the file';
 
-// Reads repository files once each: repository-relative paths only, no escape through symlinks, UTF-8 text only.
-function sourceReader(repoRoot) {
-  if (typeof repoRoot !== 'string' || !repoRoot.trim()) throw new Error('--repo-root must name a directory');
-  const root = fs.realpathSync(repoRoot);
-  if (!fs.statSync(root).isDirectory()) throw new Error('--repo-root must name a directory');
-  const files = new Map();
-  const read = name => {
-    if (path.isAbsolute(name) || path.win32.isAbsolute(name) || /[\\\0]/.test(name) || name.split('/').includes('..')) {
-      throw new Error('path must be repository-relative without parent traversal');
-    }
-    const file = fs.realpathSync(path.resolve(root, name)), relative = path.relative(root, file);
-    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('path resolves outside --repo-root');
-    if (!files.has(file)) {
-      if (!fs.statSync(file).isFile()) throw new Error('path must name a regular file');
-      const bytes = fs.readFileSync(file);
-      if (bytes.includes(0)) throw new Error('source must be a UTF-8 text file');
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      const lines = text ? text.split(/\r\n|\n|\r/) : [];
-      if (/[\r\n]$/.test(text)) lines.pop();
-      files.set(file, lines);
-    }
-    return files.get(file);
-  };
-  return { read, files };
-}
-
 // Checks the explicitly selected working tree, not the revision named in sourceRef or the meaning of a claim.
 // `relations` counts the edges that should record a site, so a delivery can say how much of the diagram is traceable.
 // With meta.sourceFiles, anchors first follow the lines they moved with (in memory; generation writes them out) and
 // changed code fails as source drift; unresolved meta.sourceDrift items fail until the author removes them.
 // pendingDrift: 'fail' (validation), 'show' (generation: listed items pass and their elements skip the line check, so the
 // Viewer can mark them; unlisted drift still fails) or 'allow' (--fix, which lists the drift itself).
-export function verifySourceEvidence(input, repoRoot, { pendingDrift = 'fail', exempt = new Set() } = {}) {
+// Optional trace is reset on each call and keyed by the same source objects used for drift moves.
+// The legacy checked count includes listed and exempt anchors, even though those skip the line check.
+export function verifySourceEvidence(input, repoRoot, { pendingDrift = 'fail', exempt = new Set(), snapshot, trace } = {}) {
+  trace?.clear();
   const graphs = graphsOf(input), edges = graphs.flatMap(graph => graph.edges ?? []);
   const anchors = sourceAnchors(input);
   const pending = graphs.flatMap((graph, index) => (Array.isArray(graph.meta?.sourceDrift) ? graph.meta.sourceDrift : []).map(item => `diagrams[${index}].meta.sourceDrift: ${item?.file ?? '?'} line ${item?.line ?? '?'} — ${item?.change ?? ''}`));
@@ -346,10 +330,19 @@ export function verifySourceEvidence(input, repoRoot, { pendingDrift = 'fail', e
   const summary = { scope: 'working-tree', references: anchors.length, checked: 0, files: 0,
     relations: { sited: edges.filter(edge => needsSite(edge) && edge.site).length, eligible: edges.filter(needsSite).length } };
   if (repoRoot === undefined) {
+    if (trace) for (const { source } of anchors) trace.set(source, 'skipped');
     if (anchors.length) console.warn('Source evidence not verified: pass --repo-root <repository-directory> to check files, line ranges and symbols.');
     return { ...summary, status: anchors.length ? 'skipped' : 'not-applicable', ...(anchors.length ? { reason: 'repository-root-not-provided' } : {}) };
   }
-  const { read, files } = sourceReader(repoRoot), errors = [];
+  if (snapshot) snapshot.assertRoot(repoRoot);
+  else snapshot = createSourceSnapshot(repoRoot);
+  // Count this verification's files, including drift reads, independent of any earlier snapshot reads.
+  const files = new Set(), errors = [];
+  const read = name => {
+    const entry = snapshot.read(name);
+    files.add(entry.file);
+    return entry.lines;
+  };
   const drift = pendingDrift === 'allow' ? null : detectDrift(graphs, { repoRoot, anchors, read, term: symbolTerm });
   const listed = pendingDrift === 'show' ? new Set(anchors.filter(({ graphIndex, id }) => (graphs[graphIndex].meta?.sourceDrift ?? []).some(item => item?.elements?.includes(id))).map(({ label }) => label)) : new Set();
   if (drift) {
@@ -359,19 +352,29 @@ export function verifySourceEvidence(input, repoRoot, { pendingDrift = 'fail', e
   }
   let symbols = 0;
   for (const { source, label } of anchors) {
-    if (exempt.has(label) || listed.has(label)) continue;
+    if (exempt.has(label) || listed.has(label)) {
+      const prior = trace?.get(source);
+      if (prior !== 'invalid' && prior !== 'listed') trace?.set(source, listed.has(label) ? 'listed' : 'exempt');
+      continue;
+    }
     try {
       const lines = read(source.file), end = source.lineEnd ?? source.lineStart;
       if (end > lines.length) throw new Error(`line ${end} exceeds file length (${lines.length} lines)`);
-      if (typeof source.symbol !== 'string') continue;
-      symbols++;
-      const term = symbolTerm(source.symbol);
-      if (!term) throw new Error(`symbol ${JSON.stringify(source.symbol)} has no name to check`);
-      const found = symbolLines(lines, term);
-      if (!found.some(line => line >= source.lineStart && line <= end)) {
-        throw new Error(`symbol "${term}" is not in line${end === source.lineStart ? ` ${end}` : `s ${source.lineStart}-${end}`}; ${foundAt(found)}; run --fix to re-anchor a unique match`);
+      if (typeof source.symbol === 'string') {
+        symbols++;
+        const term = symbolTerm(source.symbol);
+        if (!term) throw new Error(`symbol ${JSON.stringify(source.symbol)} has no name to check`);
+        const found = symbolLines(lines, term);
+        if (!found.some(line => line >= source.lineStart && line <= end)) {
+          throw new Error(`symbol "${term}" is not in line${end === source.lineStart ? ` ${end}` : `s ${source.lineStart}-${end}`}; ${foundAt(found)}; run --fix to re-anchor a unique match`);
+        }
       }
-    } catch (error) { errors.push(`${label} (${source.file}): ${error.code === 'ENOENT' ? 'file does not exist' : error.message}`); }
+      // One successful use must not promote a shared exempt or pending source to checked.
+      if (trace && !trace.has(source)) trace.set(source, 'checked');
+    } catch (error) {
+      trace?.set(source, 'invalid');
+      errors.push(`${label} (${source.file}): ${error.code === 'ENOENT' ? 'file does not exist' : error.message}`);
+    }
   }
   if (errors.length) throw new Error(`Invalid source evidence:\n- ${errors.join('\n- ')}`);
   return { ...summary, status: anchors.length ? 'passed' : 'not-applicable', checked: anchors.length, files: files.size, symbols,

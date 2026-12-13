@@ -77,6 +77,34 @@ test('removed Jeepay symbols block fixing and preserve the input', t => {
   assert.deepEqual(fs.readFileSync(file), before);
 });
 
+test('--fix preserves the graph when the source root disappears between repair and verification', t => {
+  const { dir, graph, node } = movedSource(t);
+  const file = write(dir, graph), before = fs.readFileSync(file);
+  const resolve = fs.realpathSync, java = resolve(path.join(dir, node.source.file));
+  let located = false;
+  t.mock.method(fs, 'realpathSync', (name, ...args) => {
+    if (located && name === dir) throw new Error('Source root unavailable');
+    const resolved = resolve(name, ...args);
+    if (resolved === java) located = true;
+    return resolved;
+  });
+  const result = fixGraphFile(file, { inputOnly: true, repoRoot: dir });
+  assert.deepEqual(result.errors, ['Source root unavailable']);
+  assert.equal(result.written, false);
+  assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('verification after --fix sees subsequent edits at the repaired source', t => {
+  const { dir, graph, node } = movedSource(t);
+  const file = write(dir, graph), java = path.join(dir, node.source.file);
+  assert.equal(fixGraphFile(file, { inputOnly: true, repoRoot: dir }).written, true);
+  const repaired = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(repaired.nodes.find(n => n.id === node.id).source.lineStart, node.source.lineStart + 12);
+  assert.equal(verifySourceEvidence(repaired, dir).status, 'passed');
+  fs.writeFileSync(java, fs.readFileSync(java, 'utf8').replaceAll('UnifiedOrderController', 'RemovedController'));
+  assert.throws(() => verifySourceEvidence(repaired, dir), /UnifiedOrderController/);
+});
+
 test('A removed capabilities overview is migrated by --fix into a component relations view that generates', async t => {
   // The shape the removed overviews had: sections instead of groups, overviewText on cards, fixed geometry.
   const graph = jeepay('relations'), [first, second, third] = graph.nodes;
