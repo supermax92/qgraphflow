@@ -1,6 +1,6 @@
 {
   "name": "qgraphflow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "description": "Generate evidence-grounded interactive software diagrams with offline HTML, SVG and PNG export.",
   "repository": {
