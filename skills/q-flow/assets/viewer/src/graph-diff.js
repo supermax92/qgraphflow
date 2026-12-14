@@ -4,7 +4,13 @@
 import { viewIdOf } from './view-identity.js';
 
 const VOLATILE = new Set(['position', 'size', 'route', 'layout', 'lineStart', 'lineEnd']);
-const content = value => JSON.stringify(value ?? null, (key, item) => VOLATILE.has(key) ? undefined : item);
+function content(value, kind) {
+  if (kind === 'edges' && value.claim) {
+    const { claim, ...edge } = value;
+    value = { ...edge, claim: Object.fromEntries(Object.keys(claim).sort().map(key => [key, claim[key]])) };
+  }
+  return JSON.stringify(value ?? null, (key, item) => VOLATILE.has(key) ? undefined : item);
+}
 const viewsOf = input => Array.isArray(input?.diagrams) ? input.diagrams : input ? [input] : [];
 const KINDS = ['nodes', 'edges', 'groups'];
 
@@ -23,7 +29,7 @@ export function compareGraphs(before, after) {
     const diff = { added: [], changed: [], removed: [], meta: ['title', 'scope', 'notes'].some(key => content(previous.meta?.[key]) !== content(graph.meta?.[key])) };
     for (const kind of KINDS) {
       const was = new Map((previous[kind] ?? []).map(item => [item.id, item])), now = new Set((graph[kind] ?? []).map(item => item.id));
-      for (const item of graph[kind] ?? []) if (!was.has(item.id)) diff.added.push(item.id); else if (content(was.get(item.id)) !== content(item)) diff.changed.push(item.id);
+      for (const item of graph[kind] ?? []) if (!was.has(item.id)) diff.added.push(item.id); else if (content(was.get(item.id), kind) !== content(item, kind)) diff.changed.push(item.id);
       for (const id of was.keys()) if (!now.has(id)) diff.removed.push({ id, label: elementName(previous, id) });
     }
     return [viewIdOf(graph), diff];

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -34,6 +34,7 @@ function useAppearance() {
 function Viewer() {
   const [activeType, setActiveType] = useState(viewIdOf(diagrams[0]));
   const drafts = useRef(new Map());
+  const task = useState({ seeds: [], intent: '' });
   // Edge motion is opt-in: a running dash reads as the dashed (inferred) notation.
   const flowControl = useState(true);
   const { preference, setPreference, theme } = useAppearance();
@@ -44,7 +45,7 @@ function Viewer() {
     drafts.current.set(activeType, currentGraph);
     setActiveType(type);
   };
-  const graphForSave = currentGraph => graphInputWithEdits(input, drafts.current, currentGraph);
+  const graphForSave = useCallback(currentGraph => graphInputWithEdits(input, drafts.current, currentGraph), []);
   // Card wash is on by default and for every page: the module chip and frame stay, the faint surface tint (and the fill
   // of a state's lifecycle tone) can be switched off for the current session only.
   const [wash, setWash] = useState(true);
@@ -59,7 +60,7 @@ function Viewer() {
     document.documentElement.dataset.appearance = preference;
     for (const [name, value] of Object.entries(themeVariables(PALETTES[theme]))) document.documentElement.style.setProperty(name, value);
   }, [theme, preference]);
-  return <ReactFlowProvider><ViewerShell flowControl={flowControl} key={activeType} graph={graph} originalGraph={originalGraph} graphForSave={graphForSave} allDiagrams={diagrams} moduleColors={moduleColors} wash={wash} setWash={setWash} onDiagramChange={switchDiagram} theme={theme} appearance={preference} setAppearance={setPreference} panels={panels} /></ReactFlowProvider>;
+  return <ReactFlowProvider><ViewerShell task={task} flowControl={flowControl} key={activeType} graph={graph} originalGraph={originalGraph} graphForSave={graphForSave} allDiagrams={diagrams} moduleColors={moduleColors} wash={wash} setWash={setWash} onDiagramChange={switchDiagram} theme={theme} appearance={preference} setAppearance={setPreference} panels={panels} /></ReactFlowProvider>;
 }
 
 createRoot(document.getElementById('root')).render(<Viewer />);

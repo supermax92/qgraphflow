@@ -3,8 +3,9 @@
 // ponytail: C-family regex heuristics (calls, method spans, comments), not a parser; per-language parsing would cut
 // the remaining misses (a call split across lines, overloaded names).
 import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
+import { diffEntries, mapLine } from './diff-hunks.mjs';
+import { sourceEntry } from './source-snapshot.mjs';
+export { parseHunks, mapLine } from './diff-hunks.mjs';
 import path from 'node:path';
 
 const git = (root, args, input) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 << 20, input });
@@ -14,8 +15,8 @@ const callsIn = line => [...line.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map(match
 const word = term => new RegExp(`(?<![\\w$])${term.replace(/[$.]/g, '\\$&')}(?![\\w$])`);
 const numberIn = value => new RegExp(`(?<![\\w.])${value.replace('.', '\\.')}(?![\\d.])`);
 const isAnchor = value => value && typeof value === 'object' && typeof value.file === 'string' && Number.isInteger(value.lineStart);
-// Geometry, the drift bookkeeping itself, and fields that hold ids or enum values rather than prose.
-const SKIP = new Set(['layout', 'route', 'position', 'size', 'sourceFiles', 'sourceCommit', 'sourceDrift', 'id', 'source', 'target', 'replyTo', 'edgeId', 'edgeIds',
+// Skip geometry, drift bookkeeping and machine-readable fields such as Java call claims.
+const SKIP = new Set(['layout', 'route', 'position', 'size', 'sourceFiles', 'sourceCommit', 'sourceDrift', 'claim', 'id', 'source', 'target', 'replyTo', 'edgeId', 'edgeIds',
   'participantId', 'parentId', 'groupId', 'module', 'kind', 'evidence', 'viewId', 'diagramType', 'architectureView', 'locale', 'direction', 'at', 'sourceRef']);
 
 // Blob hashes of the given repository-relative files as they are now, or null outside a git work tree.
@@ -33,43 +34,23 @@ export function headCommit(repoRoot) {
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-// Hunks of a zero-context unified diff, in old-line order.
-export function parseHunks(text) {
-  const hunks = [];
-  let hunk;
-  for (const line of text.split('\n')) {
-    const header = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
-    if (header) { hunk = { oldStart: +header[1], oldCount: header[2] === undefined ? 1 : +header[2], newStart: +header[3], newCount: header[4] === undefined ? 1 : +header[4], removed: [], added: [] }; hunks.push(hunk); }
-    else if (hunk && line.startsWith('-') && !line.startsWith('---')) hunk.removed.push(line.slice(1));
-    else if (hunk && line.startsWith('+') && !line.startsWith('+++')) hunk.added.push(line.slice(1));
-  }
-  return hunks;
-}
-
-// An old line's new number, or the hunk that rewrote it.
-export function mapLine(hunks, line) {
-  let delta = 0;
-  for (const hunk of hunks) {
-    if (hunk.oldCount === 0) { if (hunk.oldStart < line) delta += hunk.newCount; continue; }
-    if (line < hunk.oldStart) break;
-    if (line < hunk.oldStart + hunk.oldCount) return { hunk };
-    delta += hunk.newCount - hunk.oldCount;
-  }
-  return { line: line + delta };
-}
-
-function fileDiff(repoRoot, blob, file) {
+function fileDiff(repoRoot, blob, file, read) {
   const old = git(repoRoot, ['cat-file', 'blob', blob]);
   if (old.status !== 0) return null;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qgraphflow-drift-'));
+  let lines;
+  try { lines = read(file); }
+  catch (error) {
+    if (error.code !== 'ENOENT') return null;
+    lines = [];
+  }
   try {
-    const before = path.join(dir, 'before');
-    fs.writeFileSync(before, old.stdout);
-    const current = path.resolve(repoRoot, file);
-    const result = spawnSync('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U0', before, fs.existsSync(current) ? current : os.devNull], { encoding: 'utf8', maxBuffer: 64 << 20 });
-    if (result.status !== 0 && result.status !== 1) return null;
-    return { hunks: parseHunks(result.stdout), before: old.stdout };
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const before = sourceEntry(file, '100644', Buffer.from(old.stdout));
+    return { hunks: diffEntries(before, { lines }), before: before.text };
+  } catch (error) {
+    if (error.code === 'BINARY') return null;
+    if (error.code === 'INVALID_DIFF') error.message += ' for ' + file;
+    throw error;
+  }
 }
 
 // Every human-readable string of a view with the element that carries it (id null for view-level text); anchors and
@@ -115,7 +96,7 @@ export function detectDrift(graphs, { repoRoot, anchors, read, term }) {
     const blob = graphs[graphIndex].meta.sourceFiles[file];
     if (blob === current[file]) return { hunks: [], before: null };
     const key = `${blob}:${file}`;
-    if (!diffs.has(key)) diffs.set(key, fileDiff(repoRoot, blob, file));
+    if (!diffs.has(key)) diffs.set(key, fileDiff(repoRoot, blob, file, read));
     if (!diffs.get(key)) unchecked.add(`${file} (${blob.slice(0, 7)})`);
     return diffs.get(key);
   };
@@ -220,7 +201,7 @@ export function detectDrift(graphs, { repoRoot, anchors, read, term }) {
     if (changed.status !== 0) unchecked.add(`files the diagram does not anchor (commit ${commit.slice(0, 7)})`);
     else if (files.length > 100) unchecked.add(`${files.length} changed files the diagram does not anchor (over 100)`);
     else for (const file of files) {
-      const diff = fileDiff(repoRoot, `${commit}:${file}`, file);
+      const diff = fileDiff(repoRoot, `${commit}:${file}`, file, read);
       if (!diff?.hunks.length) continue;
       let lines; try { lines = read(file); } catch { lines = []; }
       for (const hunk of diff.hunks) {

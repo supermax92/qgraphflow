@@ -14,7 +14,7 @@ function fileStem(title) {
   return title.trim().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'diagram';
 }
 
-function downloadBlob(blob, name) {
+export function downloadBlob(blob, name) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

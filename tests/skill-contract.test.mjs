@@ -22,6 +22,21 @@ test('the skill declares an argument hint for slash-command completion', () => {
   assert.match(frontmatter, /^argument-hint: ".+"$/m);
 });
 
+test('optional evidence workflows route to a packaged, on-demand reference', () => {
+  assert.match(skill, /^description: .*Java.*PR impact.*coding task/m);
+  const link = skill.split('## Intake')[0].match(/\[review-workflows\.md\]\((references\/review-workflows\.md)\)/);
+  assert.ok(link);
+  const guide = fs.readFileSync(path.join(skillDir, link[1]), 'utf8');
+  for (const command of ['validate-graph.mjs', 'impact.mjs', 'task.mjs']) {
+    assert.ok(guide.includes(command));
+    assert.ok(fs.existsSync(path.join(skillDir, 'scripts', command)));
+  }
+  for (const marker of ['--verify-calls', '--java-file', '--review', 'requestScope', '--freeze-code', '--preview']) {
+    assert.ok(guide.includes(marker), marker);
+  }
+  assert.equal(JSON.parse(guide.match(/```json\n(.+)\n```/)[1]).claim.kind, 'java.call');
+});
+
 test('intake precedes evidence and links an existing reference', () => {
   assert.ok(skill.indexOf('## Intake\n') < skill.indexOf('## Evidence\n'));
   const intake = section('Intake');

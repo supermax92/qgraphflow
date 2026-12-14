@@ -4,12 +4,50 @@ import { auditGraphLayout, graphBounds } from './edge-routing.js';
 import { MAX_SCREENS, OVERVIEW_AREA, READABLE_ZOOM, layeredDirections } from './layout-spacing.js';
 import { missingCallExecutions, validateExecutions } from './sequence-executions.js';
 import { validateOperands } from './sequence-fragments.js';
-import { viewIdOf } from './view-identity.js';
+import { graphsOf, viewIdOf } from './view-identity.js';
 import { DIAGRAM_TYPES, diagramTypeOf, getDiagram } from './diagrams/registry.js';
+
+export { graphsOf };
 
 const EVIDENCE_KINDS = new Set(['source', 'code', 'config', 'schema', 'test', 'document', 'framework', 'inference']);
 export const MAX_NOTES = 6, MAX_NOTE_LENGTH = 120;
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export function supportsJavaCall(graph, edge) {
+  const type = diagramTypeOf(graph);
+  return ['source', 'code', 'test'].includes(edge.evidence)
+    && ((type === 'architecture' && edge.kind === 'call') || (type === 'sequence' && edge.kind === 'sync'));
+}
+
+// A single Unicode identifier with $ and _, excluding Java 17 reserved keywords and literals.
+const JAVA_RESERVED = new Set((
+  'abstract assert boolean break byte case catch char class const continue default do double else enum extends ' +
+  'final finally float for goto if implements import instanceof int interface long native new package private ' +
+  'protected public return short static strictfp super switch synchronized this throw throws transient try void ' +
+  'volatile while _ true false null'
+).split(' '));
+const CALL_FIELDS = ['kind', 'caller', 'callerArity', 'method', 'arity'];
+
+function validateCallClaim(graph, edge, label, errors) {
+  const { claim } = edge;
+  if (!supportsJavaCall(graph, edge)) errors.push(`${label} requires an architecture call or sequence sync with source, code or test evidence`);
+  if (!isObject(claim) || ![Object.prototype, null].includes(Object.getPrototypeOf(claim))) {
+    errors.push(`${label} must be a plain object`);
+    return;
+  }
+  for (const key of Reflect.ownKeys(claim)) {
+    if (!CALL_FIELDS.includes(key)) errors.push(`${label}.${String(key)} is unsupported`);
+  }
+  for (const key of CALL_FIELDS) {
+    const value = claim[key], path = `${label}.${key}`;
+    if (!Object.hasOwn(claim, key)) errors.push(`${path} is required`);
+    else if (key === 'kind') {
+      if (value !== 'java.call') errors.push(`${path} must be java.call`);
+    } else if (key === 'caller' || key === 'method') {
+      if (typeof value !== 'string' || !/^[$_\p{ID_Start}][$\p{ID_Continue}]*$/u.test(value) || JAVA_RESERVED.has(value)) errors.push(`${path} must be a Java method identifier`);
+    } else if (!Number.isSafeInteger(value) || value < 0) errors.push(`${path} must be a non-negative safe integer`);
+  }
+}
 
 function requireString(value, label, errors) {
   if (typeof value !== 'string' || value.trim() === '') errors.push(`${label} must be a non-empty string`);
@@ -85,12 +123,6 @@ function validateNotes(notes, errors) {
   if (!Array.isArray(notes)) return;
   if (notes.length > MAX_NOTES) errors.push(`meta.notes must have at most ${MAX_NOTES} items`);
   notes.forEach((note, index) => { if (typeof note === 'string' && [...note].length > MAX_NOTE_LENGTH) errors.push(`meta.notes[${index}] exceeds ${MAX_NOTE_LENGTH} characters`); });
-}
-
-export function graphsOf(input) {
-  return input && typeof input === 'object' && !Array.isArray(input) && Array.isArray(input.diagrams)
-    ? input.diagrams
-    : [input];
 }
 
 export function validateGraph(graph, { inputOnly = false, audit = true } = {}) {
@@ -172,6 +204,7 @@ export function validateGraph(graph, { inputOnly = false, audit = true } = {}) {
     requireString(edge?.target, `${label}.target`, errors);
     if (!rules.edgeKinds.includes(edge?.kind)) errors.push(`${label}.kind is unsupported for ${diagramType}`);
     if (!EVIDENCE_KINDS.has(edge?.evidence)) errors.push(`${label}.evidence is unsupported`);
+    if (Object.hasOwn(edge, 'claim')) validateCallClaim(graph, edge, `${label}.claim`, errors);
     if (edge.site !== undefined && !isObject(edge.site)) errors.push(`${label}.site must be an object`);
     else if (edge.site) validateAnchor(edge.site, `${label}.site`, errors);
     if (typeof edge.id === 'string' && edgeIds.has(edge.id)) errors.push(`${label}.id duplicates ${edge.id}`);

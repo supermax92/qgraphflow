@@ -18,6 +18,7 @@ import { useReveal } from './features/useReveal.js';
 import Icon from './icons.jsx';
 import NodeCard from './NodeCard.jsx';
 import TextEditor, { useTextEditor } from './TextEditor.jsx';
+import TaskDraft, { AddToTask } from './TaskDraft.jsx';
 
 
 const APPEARANCES = ['system', 'light', 'dark'];
@@ -38,7 +39,7 @@ function usePresence(open, reduceMotion, ref) {
   return [shown, `${shown === 'still' ? ' is-still' : ''}${open ? '' : ' is-closing'}`];
 }
 
-export default function ViewerShell({ graph, originalGraph, graphForSave, allDiagrams, moduleColors, wash, setWash, onDiagramChange, theme, appearance, setAppearance, panels, flowControl }) {
+export default function ViewerShell({ graph, originalGraph, graphForSave, allDiagrams, moduleColors, wash, setWash, onDiagramChange, theme, appearance, setAppearance, panels, flowControl, task }) {
   const zoom = useStore(state => state.transform[2]);
   const { setCenter } = useReactFlow();
   const t = (message, values) => translate(graph.meta.locale, message, values);
@@ -110,6 +111,7 @@ export default function ViewerShell({ graph, originalGraph, graphForSave, allDia
   const edgeTarget = cardEdge ? currentGraph.nodes.find(node => node.id === cardEdge.target) : null;
   const inspectedSource = inspectedEdge ? currentGraph.nodes.find(node => node.id === inspectedEdge.source) : null;
   const inspectedTarget = inspectedEdge ? currentGraph.nodes.find(node => node.id === inspectedEdge.target) : null;
+  const taskBusy = editor.editing || editor.pending || layoutPending || nodes.some(node => node.dragging);
   const directoryEntry = (node, index) => <button key={node.id} onClick={() => selectNode(node)}><span><i>{String(index + 1).padStart(2, '0')}</i>{node.label}</span><small>{node.subtitle ?? t(kindLabels[node.kind] ?? node.kind)}</small></button>;
 
   // The details panel keeps its last open content while it slides out, so closing it never flashes the empty state.
@@ -135,7 +137,12 @@ export default function ViewerShell({ graph, originalGraph, graphForSave, allDia
         {inspectedEdge.facts?.length > 0 && <><h3>{t('Evidence facts')}</h3><ul>{inspectedEdge.facts.map(fact => <li key={fact}>{fact}</li>)}</ul></>}
       </> : <div className="drawer-empty"><span className="empty-icon"><Icon name="fit" /></span><span>{t('Start with a node')}</span><p>{t('Select a component or a list entry to explore its role, fields, methods and source.')}</p></div>}
     </section>
-    {(inspectedNode || inspectedEdge) && <section className="inspector-card"><div className={editor.editing ? '' : 'card-actions'}><TextEditor editor={editor} relation={Boolean(inspectedEdge)} locked={locked} locale={graph.meta.locale} /></div></section>}
+    {(inspectedNode || inspectedEdge) && <section className="inspector-card"><div className={editor.editing ? '' : 'card-actions'}>
+      <TextEditor editor={editor} relation={Boolean(inspectedEdge)} locked={locked} locale={graph.meta.locale} />
+      {!editor.editing && <AddToTask task={task} disabled={taskBusy} t={t}
+        seed={{ viewId: viewIdOf(graph), kind: inspectedEdge ? 'edge' : 'node', id: (inspectedEdge ?? inspectedNode).id }} />}
+    </div></section>}
+    {task[0].seeds.length > 0 && <TaskDraft task={task} disabled={taskBusy} graph={acceptedGraph} graphForSave={graphForSave} t={t} />}
     {inspectedNode?.facts?.length > 0 && <section className="inspector-card inspector-facts" data-node-id={inspectedNode.id}><h3>{inspectedNode.source ? t('Evidence facts') : t('Node notes')}</h3><ul>{inspectedNode.facts.map(fact => <li key={fact}>{fact}</li>)}</ul></section>}
   </>;
   if (drawerOpen) drawerFrozen.current = drawerBody;

@@ -266,6 +266,65 @@ $qgraphflow:q-flow CI 提示 docs/qgraphflow/order-sequence 的图过时了，�
 
 重新生成时加上 `--compare HEAD`，就能看出这次刷新改了什么：页面把新增和改动的元素着色，在要点旁列出删掉的元素，`graph.json` 不受影响。
 
+### 可选核验 Java 直接调用
+
+在架构图的 `call` 边或时序图的 `sync` 边上，若 `evidence` 是 `source`、`code` 或 `test`，可以添加下面的 `claim`。例如 Jeepay 的 `unifiedOrder` 有三个形参，调用 `pay` 时传入三个实参。调用位置取自边的 `site`，两端类型取自节点的 `source`。
+
+```json
+{ "claim": { "kind": "java.call", "caller": "unifiedOrder", "callerArity": 3, "method": "pay", "arity": 3 } }
+```
+
+```bash
+node bin/qgraphflow.mjs validate graph.json --input-only --repo-root . --verify-calls --verbose
+node bin/qgraphflow.mjs generate graph.json output/page --repo-root . --verify-calls
+```
+
+把完整的 JDK 17 或 21 放在 `PATH` 中。只有开启核验且有可查声明时，才会在本机按 Java 17 语法解析源码快照。不会构建或运行被画项目。`matched` 表示调用方、方法名和参数个数、同一语句块内显式声明的局部变量类型与目标直接声明一致。它无法确认重载选择、依赖注入实例或运行时链路。`test` 仅证明测试代码中的调用。
+
+在命令返回的 `claimVerification` 里先看 `counts.declared` 和 `assessed`。未声明的边不参与判定。`conflict` 表示有明确矛盾，`unresolved` 表示信息不足，`stale` 表示有待处理的源码变化，缺少 JDK 或仓库根目录时为 `skipped`。`--verbose` 提供相对路径、行号和文件摘要。报告只出现在命令回执中，单凭这些状态不会改变成功退出码 0。非法声明、无效锚点和原有漂移错误仍按原规则失败。
+
+### 对比两个已提交版本的业务影响
+
+```bash
+qgraphflow impact --repo-root . --base main --head HEAD \
+  --graph docs/qgraphflow/order/graph.json --output output/order-impact
+```
+
+默认从唯一共同祖先比较到 head。指定 `--comparison direct` 可以直接比较两个版本。`--graph` 是仓库内已提交的相对路径，可重复指定。省略时只报告文件变化。暂存区和未提交修改不参与分析。
+
+在新目录查看 `impact.md` 与 `impact.json`。先核对 `coverage.status` 和 `gaps`。只有锚点指纹与该侧文件匹配，才能确认区间相交。流程图路径是待核实的候选。缺图、基线不明、未映射或预算耗尽时会标明部分覆盖。成功写出报告退出 0，参数、版本或写入错误退出 2。命令不会刷新原图、代跑业务测试或发布 PR 评论。
+
+需要进一步核对 Java 条件时加 `--java`，用重复的 `--java-file src/Entry.java` 纳入额外入口。只分析选定文件。新增的直接抛异常条件、后续调用、可能的调用方和已有同类检查均附证据编号。缺少 JDK 时保留 Git 结果。
+
+可把人工或模型意见另存为 `{"runId":"原报告的 runId","items":[{"kind":"question","text":"其他入口也会检查吗？","refs":["E1"]}]}`。使用相同版本、图和范围，指定 `--review notes.json` 和新的输出目录。程序只校验结构和引用，意见不改变事实或门禁。过期或无效意见会被拒绝，保留机器报告并退出 1。
+
+### 从图里交接任务
+
+在节点或连线的详情里选择「加入任务」，可跨视图加入多个元素并调整顺序。填写任务目标，确认编辑后下载 `selection.json`。草稿包含已确认整图的摘要、选区、可读上下文和省略说明，不附加源码正文或写入权限。若修改过图，请同时保存对应的图，确保交接时版本一致。
+
+### 在本地复核编程任务
+
+维护者将策略写入 `policy.json`，例如 `{"schema":"qgf.policy/1","codePaths":["src/Order.java"]}`。只允许精确仓库路径。`--base` 是交接前的提交，`--head` 是收到修改后的提交。复核范围仅含两次提交间的差异，未提交的内容不在范围内。
+
+```bash
+qgraphflow task prepare --repo-root . --base "$START" --graph graph.json \
+  --selection selection.json --policy policy.json --out "$TASK"
+qgraphflow task review --task "$TASK" --head "$HEAD" --response response-1.json
+```
+
+把 `$TASK` 放在仅维护者可写的位置。只向编程助手交接 `exchange/task-1.json` 与已允许的业务上下文，不交接 private 目录。回复使用 `qgf.response/1`、原任务摘要、理由和证据编号。`requestContext` 与 `requestScope` 需要人工处理，`noChange` 表示未提议改图。只有维护者明确执行 `task grant` 且冻结代码后，新任务才允许用 `propose` 提议一处 `setLabel`。本地复核不能替代编程宿主的写权限隔离。
+
+复核申请并确认只允许修改指定标签后，维护者可以冻结代码并授权。以下演示 Jeepay 的 `pay` 节点，第二轮回复必须引用新任务摘要。
+
+```bash
+qgraphflow task grant --task "$TASK" --head "$HEAD" --request 1 \
+  --view jeepay-flowchart --kind node --id pay --field label --freeze-code
+qgraphflow task review --task "$TASK" --head "$HEAD" --response response-2.json \
+  --preview "$TASK/review/preview"
+```
+
+`--preview` 在新目录中生成候选图和 `receipt.json`。原图必须与起点提交或源码指纹对应。支持纯标签提案、可逆空行平移、可核实的 Java 局部接收者改名。其他未处理漂移会阻止生成。候选等待人工评审，正式图保持原样。
+
 ## 九类图各自回答什么
 
 | 视图 · PNG | 主要问题 | 本示例范围 |

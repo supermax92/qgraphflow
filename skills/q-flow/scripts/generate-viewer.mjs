@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 
 import { viewIdOf } from '../assets/viewer/src/view-identity.js';
+import { writeOutputs } from './write-outputs.mjs';
+export { writeOutputs };
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { diagramTypeOf, graphsOf, printCompositionReview, printViewReview, readAndValidateGraph, stampSourceFiles, verifySourceEvidence, layoutComposition } from './validate-graph.mjs';
+import { analyzeEvidence, diagramTypeOf, graphsOf, printCompositionReview, printViewReview, readAndValidateGraph, stampSourceFiles, layoutComposition } from './validate-graph.mjs';
 import { compileGraphLayout } from './compile-layout.mjs';
 import { requireDiagramQuality } from '../assets/viewer/src/layout-quality.js';
 import { pageWithComparison, pageWithGraph } from '../assets/viewer/src/session-graph.js';
@@ -17,28 +19,6 @@ import { SVG_FILE, diagramSvgFiles } from '../assets/viewer/src/export-svg.js';
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const shellPath = path.resolve(scriptDir, '../assets/viewer-dist/index.html');
 const PAGE_OUTPUTS = ['index.html', 'graph.json'];
-
-// Every output is staged first; the old ones and the stale ones (removed by this run) move into the staging backup,
-// and any failure puts all of them back.
-export function writeOutputs(outputDir, contents, stale = []) {
-  const names = Object.keys(contents);
-  fs.mkdirSync(outputDir, { recursive: true });
-  const staging = fs.mkdtempSync(path.join(outputDir, '.qgraphflow-')), backedUp = [], installed = [];
-  let keepBackup = false;
-  try {
-    for (const name of names) fs.writeFileSync(path.join(staging, name), contents[name]);
-    for (const name of [...names, ...stale]) if (fs.existsSync(path.join(outputDir, name))) {
-      fs.renameSync(path.join(outputDir, name), path.join(staging, `${name}.backup`)); backedUp.push(name);
-    }
-    for (const name of names) { fs.renameSync(path.join(staging, name), path.join(outputDir, name)); installed.push(name); }
-  } catch (error) {
-    const rollbackErrors = [];
-    for (const name of installed) try { fs.unlinkSync(path.join(outputDir, name)); } catch (failure) { rollbackErrors.push(failure); }
-    for (const name of backedUp) try { fs.renameSync(path.join(staging, `${name}.backup`), path.join(outputDir, name)); } catch (failure) { rollbackErrors.push(failure); }
-    if (rollbackErrors.length) { keepBackup = true; throw new AggregateError([error, ...rollbackErrors], `Output rollback failed; original backups retained in ${staging}`); }
-    throw error;
-  } finally { if (!keepBackup) fs.rmSync(staging, { recursive: true, force: true }); }
-}
 
 // Every view is compiled before anything is judged, so one run names every failing view instead of the first one only.
 // A single failure is rethrown untouched; several are combined, their diagnostics concatenated and candidates and routing reports keyed by view identity.
@@ -75,6 +55,7 @@ function earlierGraph(value, inputPath) {
 
 const USAGE = `Usage: node generate-viewer.mjs <graph.json> <output-directory> [options]
   --repo-root <dir>     verify every node source (file, line range, symbol) against this working tree
+  --verify-calls        report declared Java calls (with --repo-root and JDK 17+); conflicts are informational
   --layout auto|preserve  auto (default) computes positions; preserve keeps authored geometry under the same gate
   --view <view-id>      auto-layout only this view; repeat for several; all other views must pass preserve
   --force               replace existing index.html / graph.json / diagram*.svg in the output directory (needs approval)
@@ -86,7 +67,11 @@ Writes index.html, graph.json and one SVG per view (diagram.svg, or diagram-<n>-
 Success prints one JSON line; failure prints the failing elements with rule, measurement and remediation.`;
 
 async function main() {
-  const { positionals: positional, values } = parseArgs({ allowPositionals: true, options: { force: { type: 'boolean' }, 'repo-root': { type: 'string' }, layout: { type: 'string', default: 'auto' }, view: { type: 'string', multiple: true }, compare: { type: 'string' }, verbose: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false } } });
+  const { positionals: positional, values } = parseArgs({ allowPositionals: true, options: {
+    force: { type: 'boolean' }, 'repo-root': { type: 'string' }, 'verify-calls': { type: 'boolean' },
+    layout: { type: 'string', default: 'auto' }, view: { type: 'string', multiple: true }, compare: { type: 'string' },
+    verbose: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false }
+  } });
   const force = values.force;
   if (values.help) { console.log(USAGE); process.exit(0); }
   if (positional.length !== 2) {
@@ -97,13 +82,16 @@ async function main() {
   const [inputPath, outputArg] = positional;
   const outputDir = path.resolve(outputArg);
   if (outputDir === path.parse(outputDir).root || outputDir === os.homedir()) throw new Error('Refusing broad output directory');
-  const input = readAndValidateGraph(inputPath, { inputOnly: true });
+  const original = readAndValidateGraph(inputPath, { inputOnly: true });
   const earlier = values.compare === undefined ? null : earlierGraph(values.compare, inputPath);
-  const selected = new Set(values.view ?? []), views = graphsOf(input);
+  const selected = new Set(values.view ?? []), available = graphsOf(original).map(viewIdOf);
   if (selected.size && values.layout !== 'auto') throw new Error('--view requires --layout auto');
-  const unknown = [...selected].filter(id => !views.some(graph => viewIdOf(graph) === id));
-  if (unknown.length) throw new Error(`Unknown view: ${unknown.join(', ')}; available views: ${views.map(viewIdOf).join(', ')}`);
-  const sourceEvidence = verifySourceEvidence(input, values['repo-root'], { pendingDrift: 'show' });
+  const unknown = [...selected].filter(id => !available.includes(id));
+  if (unknown.length) throw new Error(`Unknown view: ${unknown.join(', ')}; available views: ${available.join(', ')}`);
+  const { graph: input, sourceEvidence, claimVerification, assertUnchanged } = analyzeEvidence(original, values['repo-root'], {
+    pendingDrift: 'show', report: values['verify-calls'], verbose: values.verbose
+  });
+  const views = graphsOf(input);
   const pendingDrift = views.reduce((sum, graph) => sum + (Array.isArray(graph.meta?.sourceDrift) ? graph.meta.sourceDrift.length : 0), 0);
   if (pendingDrift) console.warn(`${pendingDrift} source change${pendingDrift === 1 ? '' : 's'} listed in meta.sourceDrift: the Viewer marks the named elements; validation fails until each item is resolved and deleted.`);
   const warnings = printCompositionReview(input, { print: false }); // already printed by the input validation step
@@ -129,6 +117,7 @@ async function main() {
   const comparison = earlier && compareGraphs(earlier, graph);
   const contents = { 'index.html': comparison ? pageWithComparison(pageWithGraph(shell, graph), comparison) : pageWithGraph(shell, graph), 'graph.json': `${JSON.stringify(graph, null, 2)}\n` };
   for (const { name, svg } of diagramSvgFiles(graph)) contents[name] = svg;
+  assertUnchanged();
   writeOutputs(outputDir, contents, svgs.filter(name => !Object.hasOwn(contents, name)));
   const files = Object.keys(contents);
   const graphs = graphsOf(graph);
@@ -136,6 +125,7 @@ async function main() {
   // model's context unless asked for with --verbose; failures still print their diagnostics through the catch below.
   const status = key => quality.every(item => item[key]?.status === 'passed') ? 'passed' : quality.some(item => item[key]?.status === 'failed') ? 'failed' : quality[0]?.[key]?.status ?? 'not-checked';
   const summary = {
+    ...(claimVerification && { claimVerification }),
     nodes: graphs.reduce((sum, item) => sum + item.nodes.length, 0),
     edges: graphs.reduce((sum, item) => sum + item.edges.length, 0),
     groups: graphs.reduce((sum, item) => sum + (item.groups?.length ?? 0), 0),

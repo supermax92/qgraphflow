@@ -266,6 +266,65 @@ The skill realigns every anchor, lists each change in the graph's `meta.sourceDr
 
 Add `--compare HEAD` when regenerating to see what a refresh changed: the page colors added and changed elements, lists removed ones beside the key points, and leaves `graph.json` untouched.
 
+### Optionally verify direct Java calls
+
+Add a `claim` to an architecture `call` or sequence `sync` edge with `source`, `code` or `test` evidence. In Jeepay, `unifiedOrder` has three parameters and passes three arguments to `pay`. The edge's `site` locates the call. The nodes' `source` anchors identify the two types.
+
+```json
+{ "claim": { "kind": "java.call", "caller": "unifiedOrder", "callerArity": 3, "method": "pay", "arity": 3 } }
+```
+
+```bash
+node bin/qgraphflow.mjs validate graph.json --input-only --repo-root . --verify-calls --verbose
+node bin/qgraphflow.mjs generate graph.json output/page --repo-root . --verify-calls
+```
+
+Put a full JDK 17 or 21 on `PATH`. Only requested checks with usable claims parse the local source snapshot as Java 17. The project is never built or run. `matched` means the caller, method names, arities and explicit type of a local variable in the same block agree with the target's direct declaration. This cannot establish overload resolution, injected instances or runtime behavior. `test` evidence covers test code only.
+
+Check `counts.declared` and `assessed` in `claimVerification` first. Undeclared edges have no verdict. `conflict` indicates a contradiction, `unresolved` means insufficient evidence, `stale` indicates pending source changes and `skipped` covers a missing JDK or repository root. `--verbose` adds relative paths, lines and file digests. Results appear only in the CLI receipt. These statuses alone keep exit code 0. Invalid claims, invalid anchors and existing drift errors still fail their usual checks.
+
+### Compare the impact of two committed revisions
+
+```bash
+qgraphflow impact --repo-root . --base main --head HEAD \
+  --graph docs/qgraphflow/order/graph.json --output output/order-impact
+```
+
+The comparison starts at the unique merge base by default. Use `--comparison direct` to compare the two commits directly. Repeat `--graph` for committed repository-relative paths or omit it for file-only analysis. Staged and uncommitted changes are outside the comparison.
+
+Read `impact.md` and `impact.json` in a new directory. Check `coverage.status` and `gaps` first. A direct hit requires a matching file fingerprint on the same side. Flowchart paths are candidates for review. Missing diagrams, unverified anchors, unmapped changes and budget limits produce partial coverage. Report creation exits 0. Usage, history and write errors exit 2. The command never refreshes diagrams, runs business tests or posts PR comments.
+
+Add `--java` to check new Java guards. Repeat `--java-file src/Entry.java` to include other entry points. Only selected files are analyzed. Conditional throws, subsequent calls, potential callers and matching conditions have evidence IDs. Without a JDK the Git results are still available.
+
+For human or model feedback, save `{"runId":"original report ID","items":[{"kind":"question","text":"Do other entries check this?","refs":["E1"]}]}`. Repeat the same comparison and scan scope with `--review notes.json` and a new output directory. Only the structure and references are checked. Advice cannot change facts or gates. Stale or invalid notes are rejected with exit 1 and the machine report is retained.
+
+### Hand off a selection from the diagram
+
+Use **Add to task** in node or edge details. You can include elements from other views and reorder them. Enter an intent, confirm edits and download `selection.json`. The draft includes the accepted graph digest, selections, context and omissions. It grants no write permissions and includes no source excerpts. If you edited the diagram, save the corresponding graph too.
+
+### Review a coding task locally
+
+The maintainer provides a policy such as `{"schema":"qgf.policy/1","codePaths":["src/Order.java"]}` in `policy.json`. Use exact repository paths. Only committed changes between the starting and reviewed revisions are covered. Uncommitted changes are outside this scope.
+
+```bash
+qgraphflow task prepare --repo-root . --base "$START" --graph graph.json \
+  --selection selection.json --policy policy.json --out "$TASK"
+qgraphflow task review --task "$TASK" --head "$HEAD" --response response-1.json
+```
+
+Only the maintainer should have write access to `$TASK`. Share `exchange/task-1.json` and approved business context with the coding assistant. Keep the private directory local. Responses use `qgf.response/1` with the original task digest, reasons and evidence IDs. `requestContext` and `requestScope` need human review. `noChange` offers no graph edit. A maintainer can run `task grant` to freeze the reviewed commit and allow one `setLabel` proposal with `propose` on a new task. The coding host must enforce filesystem permissions separately.
+
+After reviewing a request, the maintainer may freeze the code and authorize just one label. This example targets the Jeepay `pay` node. The second response must cite the new task digest.
+
+```bash
+qgraphflow task grant --task "$TASK" --head "$HEAD" --request 1 \
+  --view jeepay-flowchart --kind node --id pay --field label --freeze-code
+qgraphflow task review --task "$TASK" --head "$HEAD" --response response-2.json \
+  --preview "$TASK/review/preview"
+```
+
+`--preview` writes the candidate and `receipt.json` in a new directory. Bind the original graph to the starting commit or matching source fingerprints. Supported cases include a label-only proposal, reversible blank-line shifts and verified Java local receiver renames. Unresolved edits block generation. A person reviews the candidate. The original diagram stays untouched.
+
 ## What each of the nine diagram types answers
 
 | View · PNG | Main question | Example scope |
